@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(openspec list *)",
+      "Bash(openspec --help)",
+      "Bash(openspec status *)",
+      "Bash(openspec validate *)",
+      "Bash(openspec change *)",
+      "Bash(openspec show *)",
+      "Bash(openspec templates *)",
+      "Bash(openspec schemas *)",
+      "Bash(awk 'NR==15,NR==20' /mnt/d/trae_projects/live_auction/openspec/changes/auction-design-review/specs/auction-system/spec.md)",
+      "Bash(awk 'NR==475,NR==482' /mnt/d/trae_projects/live_auction/openspec/changes/auction-design-review/specs/auction-system/spec.md)",
+      "Bash(openspec instructions *)",
+      "Bash(openspec new *)",
+      "Bash(git -C /mnt/d/trae_projects/live_auction status)"
+    ]
+  }
+}

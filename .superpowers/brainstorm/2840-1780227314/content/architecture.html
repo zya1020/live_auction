@@ -1,0 +1,108 @@
+<h2>直播竞拍系统 - 架构设计</h2>
+<p class="subtitle">高并发实时竞拍全栈系统架构</p>
+
+<div style="text-align: center; padding: 20px; background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%); border-radius: 16px; margin: 20px 0; color: #fff;">
+  <h3 style="color: #00d4ff; margin-bottom: 20px;">🏗️ 系统架构总览</h3>
+
+  <!-- 前端层 -->
+  <div style="background: #0f3460; border-radius: 12px; padding: 20px; margin: 20px auto; max-width: 800px;">
+    <div class="label" style="color: #e94560;">前端层 (React + TypeScript)</div>
+    <div style="display: flex; justify-content: center; gap: 20px; margin-top: 15px; flex-wrap: wrap;">
+      <div style="background: #1a1a2e; padding: 15px 25px; border-radius: 8px;">
+        <strong>🎬 直播间页面</strong>
+        <div style="font-size: 12px; color: #888; margin-top: 5px;">WebSocket + HTTP</div>
+      </div>
+      <div style="background: #1a1a2e; padding: 15px 25px; border-radius: 8px;">
+        <strong>📦 商品管理后台</strong>
+        <div style="font-size: 12px; color: #888; margin-top: 5px;">Admin PC Web</div>
+      </div>
+      <div style="background: #1a1a2e; padding: 15px 25px; border-radius: 8px;">
+        <strong>👤 用户端 H5</strong>
+        <div style="font-size: 12px; color: #888; margin-top: 5px;">移动端适配</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 网关层 -->
+  <div style="font-size: 28px; margin: 10px 0;">⬇️</div>
+  <div style="background: #e94560; border-radius: 12px; padding: 15px 30px; display: inline-block;">
+    <strong>🚀 API Gateway / Nginx</strong>
+    <div style="font-size: 12px; margin-top: 5px;">负载均衡 + SSL + 限流</div>
+  </div>
+
+  <!-- 后端服务层 -->
+  <div style="font-size: 28px; margin: 10px 0;">⬇️</div>
+  <div style="background: #0f3460; border-radius: 12px; padding: 20px; margin: 20px auto; max-width: 900px;">
+    <div class="label" style="color: #00d4ff;">后端服务层 (Spring Boot)</div>
+    <div style="display: flex; justify-content: center; gap: 15px; margin-top: 15px; flex-wrap: wrap;">
+      <div style="background: #1a1a2e; padding: 15px 20px; border-radius: 8px; border: 2px solid #00d4ff;">
+        <strong>⚡ 竞拍服务</strong>
+        <div style="font-size: 11px; color: #888;">核心业务 + 状态机</div>
+      </div>
+      <div style="background: #1a1a2e; padding: 15px 20px; border-radius: 8px; border: 2px solid #00d4ff;">
+        <strong>💰 订单服务</strong>
+        <div style="font-size: 11px; color: #888;">成交 + 模拟支付</div>
+      </div>
+      <div style="background: #1a1a2e; padding: 15px 20px; border-radius: 8px; border: 2px solid #00d4ff;">
+        <strong>📊 商品服务</strong>
+        <div style="font-size: 11px; color: #888;">商品上下架</div>
+      </div>
+      <div style="background: #1a1a2e; padding: 15px 20px; border-radius: 8px; border: 2px solid #00d4ff;">
+        <strong>🔔 通知服务</strong>
+        <div style="font-size: 11px; color: #888;">WebSocket推送</div>
+      </div>
+      <div style="background: #1a1a2e; padding: 15px 20px; border-radius: 8px; border: 2px solid #00d4ff;">
+        <strong>🛡️ 用户服务</strong>
+        <div style="font-size: 11px; color: #888;">简化认证</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 数据层 -->
+  <div style="font-size: 28px; margin: 10px 0;">⬇️</div>
+  <div style="display: flex; justify-content: center; gap: 30px; flex-wrap: wrap;">
+    <div style="background: #533483; border-radius: 12px; padding: 20px;">
+      <strong>🗄️ MySQL</strong>
+      <div style="font-size: 12px; color: #ccc; margin-top: 8px;">持久化业务数据</div>
+      <div style="font-size: 11px; color: #888; margin-top: 5px;">• 竞拍商品表<br/>• 订单表<br/>• 用户表</div>
+    </div>
+    <div style="background: #533483; border-radius: 12px; padding: 20px;">
+      <strong>⚡ Redis</strong>
+      <div style="font-size: 12px; color: #ccc; margin-top: 8px;">实时状态缓存</div>
+      <div style="font-size: 11px; color: #888; margin-top: 5px;">• 当前价格<br/>• 排名缓存<br/>• 分布式锁</div>
+    </div>
+    <div style="background: #533483; border-radius: 12px; padding: 20px;">
+      <strong>📨 RocketMQ</strong>
+      <div style="font-size: 12px; color: #ccc; margin-top: 8px;">异步消息队列</div>
+      <div style="font-size: 11px; color: #888; margin-top: 5px;">• 延时消息<br/>• 状态同步</div>
+    </div>
+  </div>
+</div>
+
+<div class="section" style="margin-top: 30px; padding: 20px; background: #f8f9fa; border-radius: 12px;">
+  <h3>🎯 核心技术选型</h3>
+  <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; margin-top: 15px;">
+    <div style="background: #fff; padding: 15px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+      <strong>实时通信</strong>: Spring WebSocket + STOMP
+    </div>
+    <div style="background: #fff; padding: 15px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+      <strong>分布式锁</strong>: Redis Redisson
+    </div>
+    <div style="background: #fff; padding: 15px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+      <strong>高并发缓存</strong>: Redis Cluster
+    </div>
+    <div style="background: #fff; padding: 15px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+      <strong>消息队列</strong>: RocketMQ 延时消息
+    </div>
+    <div style="background: #fff; padding: 15px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+      <strong>状态机</strong>: Spring StateMachine
+    </div>
+    <div style="background: #fff; padding: 15px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+      <strong>容器化</strong>: Docker Compose
+    </div>
+  </div>
+</div>
+
+<div style="margin-top: 30px; text-align: center; color: #666; font-size: 14px;">
+  <p>这个架构支持 1000+ 用户同时在线，单直播间 QPS 可达 1000+</p>
+</div>

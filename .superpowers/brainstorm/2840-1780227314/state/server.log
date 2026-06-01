@@ -1,0 +1,2 @@
+{"type":"server-started","port":61739,"host":"127.0.0.1","url_host":"localhost","url":"http://localhost:61739","screen_dir":"/mnt/d/trae_projects/NFTurbo_Server/.superpowers/brainstorm/2840-1780227314/content","state_dir":"/mnt/d/trae_projects/NFTurbo_Server/.superpowers/brainstorm/2840-1780227314/state"}
+{"type":"server-stopped","reason":"owner process exited"}
