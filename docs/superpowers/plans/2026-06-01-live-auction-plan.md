@@ -2822,9 +2822,9 @@ class Integration_AuctionServiceTest extends AbstractIntegrationTest {
             new BigDecimal("0"), new BigDecimal("10"), new BigDecimal("10000"),
             true, 30, 300, LocalDateTime.now().plusMinutes(1)
         ));
-        assertThat(resp.getId()).isNotNull();
-        assertThat(resp.getStatus()).isEqualTo("PENDING");
-        assertThat(ruleRepository.findByAuctionId(resp.getId())).isPresent();
+        assertThat(resp.id()).isNotNull();
+        assertThat(resp.status()).isEqualTo("PENDING");
+        assertThat(ruleRepository.findByAuctionId(resp.id())).isPresent();
     }
 
     @Test
@@ -2835,12 +2835,12 @@ class Integration_AuctionServiceTest extends AbstractIntegrationTest {
             new BigDecimal("0"), new BigDecimal("10"), null,
             true, 30, 300, LocalDateTime.now().plusMinutes(1)
         ));
-        Auction a = auctionRepository.findById(created.getId()).orElseThrow();
+        Auction a = auctionRepository.findById(created.id()).orElseThrow();
         a.setStatus(Auction.Status.ACTIVE);
         auctionRepository.save(a);
 
         assertThatThrownBy(() -> auctionService.modify(
-                host.getId(), created.getId(),
+                host.getId(), created.id(),
                 com.auction.auctionbackend.domain.auction.dto.ModifyAuctionRequest.builder()
                     .title("new").build()))
             .isInstanceOf(BusinessException.class)
@@ -2856,7 +2856,7 @@ class Integration_AuctionServiceTest extends AbstractIntegrationTest {
             true, 30, 300, LocalDateTime.now().plusMinutes(1)
         ));
         assertThatThrownBy(() -> auctionService.modify(
-                other.getId(), created.getId(),
+                other.getId(), created.id(),
                 com.auction.auctionbackend.domain.auction.dto.ModifyAuctionRequest.builder()
                     .title("hijack").build()))
             .isInstanceOf(BusinessException.class)
