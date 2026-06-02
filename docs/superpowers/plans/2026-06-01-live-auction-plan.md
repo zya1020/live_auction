@@ -1469,15 +1469,15 @@ import org.springframework.data.repository.query.Param;
 import java.util.List;
 import java.util.Optional;
 
-public interface BidRepository extends JpaRepository<BidRecord, Long> {
+public interface BidRepository extends JpaRepository<BidRecord, BidRecordId> {
 
     @Query("SELECT b FROM BidRecord b WHERE b.auctionId = :auctionId " +
            "ORDER BY b.price DESC, b.createdAt ASC")
     List<BidRecord> findRanking(@Param("auctionId") Long auctionId);
 
-    @Query("SELECT b FROM BidRecord b WHERE b.auctionId = :auctionId " +
-           "ORDER BY b.price DESC, b.createdAt ASC LIMIT 1")
-    Optional<BidRecord> findWinner(@Param("auctionId") Long auctionId);
+    // 派生查询代替 JPQL（标准 JPQL 不支持 LIMIT 1，MySQL 方言才行）
+    // 同价时按 created_at ASC 早出价者得（决策 10 关联）
+    Optional<BidRecord> findFirstByAuctionIdOrderByPriceDescCreatedAtAsc(Long auctionId);
 
     List<BidRecord> findByAuctionId(Long auctionId);
 
