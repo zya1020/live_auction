@@ -4,22 +4,29 @@ import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
+import org.springframework.messaging.support.MessageBuilder;
 
-import java.security.Principal;
 import java.util.Map;
 
 /**
  * STOMP inbound channel interceptor that lifts the {@code userId} previously
  * placed into session attributes by {@link WebSocketAuthInterceptor} and binds
- * it to the message as a {@link Principal#getName()} value. Controllers can
- * then resolve the bidder via {@code Principal} or {@code @AuthenticationPrincipal}
- * — the design rule (§7.1 + §8.1) is that <em>userId never comes from the
- * message payload</em>, only from the authenticated session.
+ * it to the message as a {@link java.security.Principal} name. Controllers can
+ * then resolve the bidder via {@code Principal principal} parameter.
  *
- * <p>This class is registered on the client-inbound channel by
- * {@code WebSocketConfig}. Task 2.2 will add a full unit test; for Task 2.1 it
- * ships in skeleton form so the broker channel wiring is ready when bidding
- * lands.
+ * <p><b>Spring 6 fix:</b> {@code StompHeaderAccessor.wrap(message)} returns a
+ * read-only view of the message headers — mutating it (e.g. {@code setUser(...)})
+ * does NOT persist back to the underlying message. The correct pattern is:
+ * <ol>
+ *   <li>{@code accessor.setUser(...)} on the wrapped accessor
+ *   <li>Rebuild the {@link Message} via {@link MessageBuilder#createMessage}
+ *       using {@code accessor.getMessageHeaders()} as the headers
+ * </ol>
+ * Otherwise {@code BidController.bid(..., Principal principal)} would receive
+ * {@code null}.
+ *
+ * <p>Design rule (§7.1 + §8.1): <em>userId never comes from the message
+ * payload</em>, only from the authenticated session.
  */
 public class UserIdChannelInterceptor implements ChannelInterceptor {
 
@@ -36,7 +43,7 @@ public class UserIdChannelInterceptor implements ChannelInterceptor {
         }
         final String name = String.valueOf(userId);
         accessor.setUser(() -> name);
-        accessor.setLeaveMutable(true);
-        return message;
+        return MessageBuilder.createMessage(message.getPayload(), accessor.getMessageHeaders())
+            .build();
     }
 }
