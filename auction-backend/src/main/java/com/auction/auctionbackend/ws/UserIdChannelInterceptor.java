@@ -43,7 +43,6 @@ public class UserIdChannelInterceptor implements ChannelInterceptor {
         }
         final String name = String.valueOf(userId);
         accessor.setUser(() -> name);
-        return MessageBuilder.createMessage(message.getPayload(), accessor.getMessageHeaders())
-            .build();
+        return MessageBuilder.createMessage(message.getPayload(), accessor.getMessageHeaders());
     }
 }
