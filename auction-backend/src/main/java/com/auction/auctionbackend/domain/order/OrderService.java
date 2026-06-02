@@ -2,20 +2,25 @@ package com.auction.auctionbackend.domain.order;
 
 import com.auction.auctionbackend.domain.bid.BidRecord;
 import com.auction.auctionbackend.domain.bid.BidRepository;
+import com.auction.auctionbackend.domain.wallet.WalletService;
 import com.auction.auctionbackend.error.BusinessException;
 import com.auction.auctionbackend.error.ErrorCode;
+import com.auction.auctionbackend.event.OrderPaidEvent;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -79,6 +84,12 @@ public class OrderService {
 
     @Autowired
     private RedissonClient redisson;
+
+    @Autowired
+    private WalletService walletService;
+
+    @Autowired
+    private ApplicationEventPublisher publisher;
 
     /**
      * Self-injection (via {@code @Lazy} to avoid the circular-bean error) so
@@ -171,5 +182,72 @@ public class OrderService {
                     "UNIQUE violation on order_tbl.auction_id=" + auctionId
                         + " but findByAuctionId returned empty"));
         }
+    }
+
+    /**
+     * Pay the buyer's winning order (plan Task 3.2, design §8.4).
+     *
+     * <p>Flow:
+     * <ol>
+     *   <li>Load the order; verify the caller is the buyer (else {@code FORBIDDEN}).</li>
+     *   <li>Verify the order is still {@code PENDING} (else {@code AUCTION_ENDED},
+     *       reusing the existing "auction flow has already advanced" code).</li>
+     *   <li>Deduct the final price from the buyer's wallet — this is a CAS
+     *       operation against {@code wallet.frozenBalance}, so a racing
+     *       concurrent pay attempt is detected and either retried or
+     *       surfaced as {@code LOCK_TIMEOUT}.</li>
+     *   <li>Persist the paid state on the order row (status, paidAmount,
+     *       paidAt, transactionId).</li>
+     *   <li>Publish an {@link OrderPaidEvent}. {@code OrderEventListener} is
+     *       already wired to consume this and forward an {@code OrderClosedEvent}
+     *       (and, in a future task, to drive the state machine to CLOSED).</li>
+     * </ol>
+     *
+     * <p>The state-machine transition itself is not driven here — keeping the
+     * wallet deduction, the order row update, and the event publication
+     * inside one {@code @Transactional} boundary, and letting
+     * {@code OrderEventListener} chain the PAID → CLOSED transition
+     * asynchronously, is simpler and matches the design's separation of
+     * "money movement" from "lifecycle signal".</p>
+     *
+     * @throws BusinessException {@link ErrorCode#ORDER_NOT_FOUND},
+     *         {@link ErrorCode#FORBIDDEN}, or {@link ErrorCode#AUCTION_ENDED}.
+     */
+    @Transactional
+    public Order pay(Long orderId, Long userId) {
+        Order o = orderRepository.findById(orderId)
+            .orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
+        if (!o.getBuyerId().equals(userId)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
+        if (o.getStatus() != Order.Status.PENDING) {
+            // Any non-PENDING state means the order has already been paid,
+            // closed, timed out, or refunded. The plan specifies AUCTION_ENDED
+            // as the closest-fitting 4xxxx code in the catalog.
+            throw new BusinessException(ErrorCode.AUCTION_ENDED);
+        }
+
+        // CAS deduction of the buyer's frozen balance. If the wallet row
+        // can't be brought to a state where frozenBalance >= finalPrice
+        // after 3 retries (extremely unlikely for a single user paying a
+        // single order, but possible under contention), the throw surfaces
+        // as a 504 LOCK_TIMEOUT to the caller.
+        walletService.deduct(o.getBuyerId(), o.getFinalPrice(), orderId);
+
+        o.setStatus(Order.Status.PAID);
+        o.setPaidAmount(o.getFinalPrice());
+        o.setPaidAt(Instant.now());
+        o.setTransactionId("MOCK-" + UUID.randomUUID());
+        Order paid = orderRepository.save(o);
+
+        // Publish the PAID event; the listener chain will eventually drive
+        // the order to CLOSED. We do NOT call OrderStateMachineService
+        // directly here — that would race with the listener's own
+        // state-change handler.
+        publisher.publishEvent(new OrderPaidEvent(paid.getId(), paid.getBuyerId(), paid.getPaidAmount()));
+
+        log.info("order {} paid by buyer {} amount {} txId {}",
+            paid.getId(), paid.getBuyerId(), paid.getPaidAmount(), paid.getTransactionId());
+        return paid;
     }
 }
