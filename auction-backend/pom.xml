@@ -114,6 +114,13 @@
             <version>7.4</version>
         </dependency>
 
+        <!-- Lombok (Phase 1+ entities use @Builder / @Data) -->
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <optional>true</optional>
+        </dependency>
+
         <!-- Test scope -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
