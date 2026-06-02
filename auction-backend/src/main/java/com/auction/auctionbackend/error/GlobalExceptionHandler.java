@@ -20,6 +20,17 @@ public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    @ExceptionHandler(RateLimitException.class)
+    public ResponseEntity<ApiResponse<Object>> handle(RateLimitException e) {
+        // Rate-limit hits get a 429 + Retry-After header per RFC 9110 so clients can
+        // back off instead of polling. Handled before BusinessException so the more
+        // specific subtype wins.
+        ErrorCode ec = e.getErrorCode();
+        return ResponseEntity.status(429)
+            .header("Retry-After", String.valueOf(e.getRetryAfter()))
+            .body(ApiResponse.error(ec.getCode(), e.getMessage()));
+    }
+
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ApiResponse<Object>> handle(BusinessException e) {
         ErrorCode ec = e.getErrorCode();
