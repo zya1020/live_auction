@@ -86,7 +86,9 @@ public class AuctionStateChangeListener
         }
 
         auction.setStatus(newStatus);
-        if (newStatus == Auction.Status.ENDED || newStatus == Auction.Status.UNSOLD) {
+        if (newStatus == Auction.Status.ENDED
+                || newStatus == Auction.Status.UNSOLD
+                || newStatus == Auction.Status.CANCELLED) {
             auction.setActualEndTime(Instant.now());
         }
         auctionRepository.save(auction);

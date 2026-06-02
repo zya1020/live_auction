@@ -63,7 +63,8 @@ public class AuctionEventListener {
     @EventListener
     @Transactional
     public void onCancelled(AuctionCancelledEvent event) {
-        log.info("auction {} CANCELLED — releasing frozen balances", event.auctionId());
+        log.info("auction {} CANCELLED (reason='{}') — releasing frozen balances",
+            event.auctionId(), event.reason());
         List<BidRecord> bids = bidRepository.findByAuctionId(event.auctionId());
         for (BidRecord b : bids) {
             try {
