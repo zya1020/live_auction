@@ -1,0 +1,56 @@
+spring:
+  application:
+    name: auction
+  profiles:
+    active: api
+  datasource:
+    url: jdbc:mysql://localhost:3306/auction?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true&useUnicode=true&characterEncoding=utf8
+    username: root
+    password: root
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.dialect: org.hibernate.dialect.MySQLDialect
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+  data:
+    redis:
+      host: localhost
+      port: 6379
+
+server:
+  port: 8080
+  forward-headers-strategy: native
+
+redisson:
+  address: redis://localhost:6379
+
+jwt:
+  secret: change-me-in-production-this-must-be-at-least-32-bytes-long
+  ttl-seconds: 86400
+
+auction:
+  rule:
+    default-extend-seconds: 30
+    default-pay-timeout-seconds: 1800
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+logging:
+  level:
+    root: INFO
+    com.auction: DEBUG
