@@ -3,9 +3,16 @@
 *.yml eol=lf
 *.yaml eol=lf
 *.properties eol=lf
+*.json eol=lf
+*.npmrc eol=lf
 Dockerfile eol=lf
 docker-compose.yml eol=lf
 *.conf eol=lf
 *.java text
 *.xml text
 *.md text
+*.ts text
+*.tsx text
+*.html text
+*.css text
+
