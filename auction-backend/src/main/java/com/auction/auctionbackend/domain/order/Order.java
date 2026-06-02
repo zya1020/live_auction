@@ -10,6 +10,13 @@ public class Order {
     public enum Status { PENDING, PAID, CLOSED, REFUNDED, TIMEOUT }
     public enum PaymentMethod { MOCK, WECHAT, ALIPAY }
 
+    /**
+     * Events that can be sent to the order state machine. The transitions and
+     * which events are legal in each state are configured in
+     * {@code OrderStateMachineConfig}.
+     */
+    public enum Event { PAY, CLOSE, TIMEOUT }
+
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 

@@ -1,6 +1,7 @@
 package com.auction.auctionbackend.testsupport;
 
 import com.auction.auctionbackend.domain.auction.Auction;
+import com.auction.auctionbackend.domain.order.Order;
 import com.auction.auctionbackend.domain.user.User;
 import com.auction.auctionbackend.domain.wallet.Wallet;
 
@@ -47,5 +48,18 @@ public final class TestDataFactory {
         a.setEndTime(Instant.now().plusSeconds(300));
         a.setRelistCount(0);
         return a;
+    }
+
+    public static Order makeOrder(Order.Status status) {
+        Order o = new Order();
+        // auctionId is unique per test method: a unique key on order_tbl.auction_id
+        // forbids reusing the same id across tests in the same DB. We add a
+        // random tail so the in-memory factory can be called many times.
+        o.setAuctionId(System.nanoTime());
+        o.setBuyerId(1L);
+        o.setFinalPrice(new BigDecimal("10.00"));
+        o.setStatus(status);
+        o.setPaymentMethod(Order.PaymentMethod.MOCK);
+        return o;
     }
 }
