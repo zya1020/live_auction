@@ -1,0 +1,11 @@
+# 行尾规范
+*.sh eol=lf
+*.yml eol=lf
+*.yaml eol=lf
+*.properties eol=lf
+Dockerfile eol=lf
+docker-compose.yml eol=lf
+*.conf eol=lf
+*.java text
+*.xml text
+*.md text
