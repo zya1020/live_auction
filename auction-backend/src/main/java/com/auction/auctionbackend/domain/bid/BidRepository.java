@@ -20,5 +20,7 @@ public interface BidRepository extends JpaRepository<BidRecord, BidRecordId> {
 
     List<BidRecord> findByAuctionId(Long auctionId);
 
+    boolean existsByAuctionId(Long auctionId);
+
     boolean existsByAuctionIdAndUserIdAndDebounceKey(Long auctionId, Long userId, String debounceKey);
 }

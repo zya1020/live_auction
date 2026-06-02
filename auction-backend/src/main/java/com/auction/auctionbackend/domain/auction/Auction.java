@@ -8,6 +8,13 @@ import java.time.Instant;
 public class Auction {
     public enum Status { PENDING, ACTIVE, ENDED, UNSOLD, CANCELLED }
 
+    /**
+     * Events that can be sent to the auction state machine. The transitions and
+     * which events are legal in each state are configured in
+     * {@code AuctionStateMachineConfig}.
+     */
+    public enum Event { START, BID, EXTEND, END, HIT_MAX, CANCEL, RE_LIST }
+
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
