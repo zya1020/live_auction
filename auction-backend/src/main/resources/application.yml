@@ -27,10 +27,7 @@ spring:
 
 server:
   port: 8080
-  forward-headers-strategy: native
-
-redisson:
-  address: redis://localhost:6379
+  forward-headers-strategy: framework
 
 jwt:
   secret: change-me-in-production-this-must-be-at-least-32-bytes-long
