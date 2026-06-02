@@ -2379,10 +2379,10 @@ class Integration_UserServiceTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void login_with_unknown_phone_throws_404() {
+    void login_with_unknown_phone_throws_40403() {
         assertThatThrownBy(() -> userService.login(new LoginRequest("13900139999")))
             .isInstanceOf(BusinessException.class)
-            .extracting("errorCode.code").isEqualTo(40401);
+            .extracting("errorCode.code").isEqualTo(40403);
     }
 }
 ```
