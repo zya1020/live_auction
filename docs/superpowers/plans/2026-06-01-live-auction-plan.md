@@ -3317,23 +3317,38 @@ class OrderStateMachineTest {
 
 - [ ] **Step 2: 实现 OrderStateMachine**
 
+> **Spring StateMachine 4.0 限制**：`@EnableStateMachineFactory` 把工厂 bean 硬编码为名字 `stateMachineFactory`，所以一个 Spring context 只能有一个这样的 factory。Auction 状态机已经占了那个名字。**Order 必须用自定义 `FactoryBean` 显式命名 `orderStateMachineFactory`**。实现见 `OrderStateMachineFactoryBean`（复用 Spring 内部的 `StateMachineFactory.create(builder)` API）。
+
 完整 `auction-backend/src/main/java/com/auction/auctionbackend/domain/order/statemachine/OrderStateMachineConfig.java`：
 
 ```java
 package com.auction.auctionbackend.domain.order.statemachine;
 
 import com.auction.auctionbackend.domain.order.Order;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.statemachine.config.EnableStateMachineFactory;
 import org.springframework.statemachine.config.StateMachineConfigurerAdapter;
+import org.springframework.statemachine.config.builders.StateMachineConfigurationConfigurer;
 import org.springframework.statemachine.config.builders.StateMachineStateConfigurer;
 import org.springframework.statemachine.config.builders.StateMachineTransitionConfigurer;
 
 import java.util.EnumSet;
 
+/**
+ * 注意：本类没有 @EnableStateMachineFactory 注解（与 Task 1.4 不同）。
+ * Spring StateMachine 4.0 把 factory bean 名硬编码为 "stateMachineFactory"，
+ * 一个 Spring context 只能有一个。Auction 状态机已占用，Order 状态机
+ * 必须用 OrderStateMachineFactoryBean 显式命名 "orderStateMachineFactory"。
+ */
 @Configuration
-@EnableStateMachineFactory
 public class OrderStateMachineConfig extends StateMachineConfigurerAdapter<Order.Status, Order.Event> {
+
+    @Autowired OrderStateChangeListener stateChangeListener;
+
+    @Override
+    public void configure(StateMachineConfigurationConfigurer<Order.Status, Order.Event> config) throws Exception {
+        config.withConfiguration().listener(stateChangeListener);
+    }
 
     @Override
     public void configure(StateMachineStateConfigurer<Order.Status, Order.Event> s) throws Exception {
@@ -3344,7 +3359,6 @@ public class OrderStateMachineConfig extends StateMachineConfigurerAdapter<Order
 
     @Override
     public void configure(StateMachineTransitionConfigurer<Order.Status, Order.Event> t) throws Exception {
-        // PENDING → PAID → CLOSED 链式
         t.withExternal()
             .source(Order.Status.PENDING).target(Order.Status.PAID).event(Order.Event.PAY)
             .and().withExternal()
