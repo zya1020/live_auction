@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.statemachine.listener.StateMachineListenerAdapter;
 import org.springframework.statemachine.state.State;
 import org.springframework.stereotype.Component;
@@ -37,6 +38,18 @@ public class AuctionStateChangeListener
 
     @Autowired
     private ApplicationEventPublisher publisher;
+
+    /**
+     * Used to maintain the {@code auction:active} Z-set consumed by
+     * {@code TimerBroadcastScheduler} (plan Task 2.5). The plan originally
+     * asked {@code AuctionService#start()} to add to the Z-set, but
+     * status transitions are driven exclusively through the state machine
+     * in this project (Task 1.3), so we hook membership maintenance here
+     * instead. {@code null} operations on the template are tolerated
+     * (e.g. if Redis is not on the classpath in some slim test slice).
+     */
+    @Autowired(required = false)
+    private StringRedisTemplate redis;
 
     @Override
     @Transactional
@@ -78,6 +91,28 @@ public class AuctionStateChangeListener
         }
         auctionRepository.save(auction);
         log.info("auction {} transitioned {} -> {}", auctionId, oldStatus, newStatus);
+
+        // Z-set lifecycle for the TIMER broadcast scheduler (Task 2.5).
+        // Score is the wall-clock instant of the transition so the
+        // scheduler can sort/observe if it ever needs to.
+        if (redis != null) {
+            try {
+                if (newStatus == Auction.Status.ACTIVE) {
+                    redis.opsForZSet().add(
+                        "auction:active", auctionId.toString(),
+                        System.currentTimeMillis());
+                } else if (oldStatus == Auction.Status.ACTIVE) {
+                    redis.opsForZSet().remove("auction:active", auctionId.toString());
+                }
+            } catch (RuntimeException zsetErr) {
+                // Z-set is a hot-path index for TIMER broadcasts. A failure
+                // here only means the next sweep may not pick the auction
+                // up (or may pick it up one extra time) — never block the
+                // state transition on it.
+                log.warn("Failed to update auction:active Z-set for {}: {}",
+                    auctionId, zsetErr.getMessage());
+            }
+        }
 
         switch (newStatus) {
             case ENDED -> publisher.publishEvent(new AuctionEndedEvent(auctionId));
