@@ -1,13 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import axios from 'axios';
 
 import { useAuctionRoom } from '../../hooks/useAuctionRoom';
-import type { BidBroadcast, TimerMessage } from '../../ws/messageTypes';
+import type { BidBroadcast, ExtendMessage, FinishedMessage, TimerMessage } from '../../ws/messageTypes';
 import { BiddingPanel } from './BiddingPanel';
 import { CountdownTimer } from './CountdownTimer';
 import { LiveStream } from './LiveStream';
 import { RankingPanel, type BidEntry } from './RankingPanel';
+import { audioManager } from '../../audio/AudioManager';
+import { LeadingToast } from '../../components/feedback/LeadingToast';
+import { OutbidToast } from '../../components/feedback/OutbidToast';
+import { ExtendBanner } from '../../components/feedback/ExtendBanner';
+import { SoldConfetti } from '../../components/feedback/SoldConfetti';
 
 /**
  * LiveRoomPage — 直播间主页
@@ -19,14 +24,15 @@ import { RankingPanel, type BidEntry } from './RankingPanel';
  * 4. <CountdownTimer> 倒计时（rAF，决策 5）
  * 5. <BiddingPanel> 出价
  * 6. <RankingPanel> 实时榜单
+ * 7. 反馈层（Task 4.5）：leading / outbid / extend / sold 触发动画 + 音效 + 振动
  *
  * 设计取舍：
- * - 不在组件里直接解析 `auth_token` 拿 currentUserId；上层有 store 时再注入。
- *   目前没 store，所以"我的排名"显示 "未上榜"，UI 仍能跑通。
- * - `currentPrice` 优先用 STOMP 推过来的实时价（精度最高），fallback 到
- *   `auction.startPrice`（首屏无 BID 时）。
- * - `endTimeMs`：本组件用 ISO 字符串解析得到首屏 endTimeMs；随后由 TIMER
- *   消息和 BID 消息的 `newEndTimeMs` 持续校正。
+ * - `currentUserId` 没有 auth store 前为 null，反馈层只在有值时触发。
+ *   当前 demo 没有登录态，但接线已经留好。
+ * - `LeadingToast` 和 `OutbidToast` 用布尔 state + setTimeout 自管理可见时长
+ *   （2.2s），避免引入 antd-mobile Toast 的额外依赖与生命周期。
+ * - 振动 (`navigator.vibrate(200)`) 仅在 outbid 时调用，符合"被超越最值得
+ *   物理提醒"的产品直觉。
  */
 
 interface AuctionRule {
@@ -54,12 +60,28 @@ interface ApiEnvelope<T> {
   data: T;
 }
 
+const TOAST_VISIBLE_MS = 2200;
+const BANNER_VISIBLE_MS = 3000;
+const CONFETTI_VISIBLE_MS = 3500;
+
 export function LiveRoomPage() {
   const { id } = useParams<{ id: string }>();
   const auctionId = id ?? '';
 
   const [auction, setAuction] = useState<AuctionDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  // 当前用户 id：没有 auth store 前为 null；保留接线点，等后端登录态打通
+  // 再用 `useAuthStore(s => s.userId)` 之类替换。也可以从 localStorage 取。
+  const [currentUserId, setCurrentUserId] = useState<number | null>(null);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('current_user_id');
+      if (raw && /^\d+$/.test(raw)) setCurrentUserId(Number(raw));
+    } catch {
+      // ignore — localStorage 在隐私模式可能被禁用
+    }
+  }, []);
 
   // 从 AuctionDetail 推出 endTimeMs（服务器返回 ISO 字符串）
   const initialEndTimeMs = useMemo(() => {
@@ -82,6 +104,21 @@ export function LiveRoomPage() {
 
   // 排名表
   const [ranking, setRanking] = useState<BidEntry[]>([]);
+
+  // 反馈可见性
+  const [showLeading, setShowLeading] = useState(false);
+  const [showOutbid, setShowOutbid] = useState(false);
+  const [showExtend, setShowExtend] = useState(false);
+  const [extendSeconds, setExtendSeconds] = useState<number | undefined>(undefined);
+  const [showSold, setShowSold] = useState(false);
+
+  // 第一次出价后解锁 iOS Safari 的音频上下文
+  const audioUnlockedRef = useRef(false);
+
+  // AudioManager 初始化一次（6 个 Howl 预加载）
+  useEffect(() => {
+    audioManager.init();
+  }, []);
 
   // 服务器墙钟偏移：首条 TIMER 时校准；后续不再需要，因为 rAF 用
   // 客户端墙钟 + 一次性 offset。
@@ -111,11 +148,24 @@ export function LiveRoomPage() {
       onBid: (b: BidBroadcast) => {
         // 1. 更新当前价
         setCurrentPrice(b.currentPrice);
-        // 2. 更新 endTimeMs（如果服务端有延长）
+        // 2. 更新 endTimeMs（如果服务端有延长） + 触发 ExtendBanner
         if (b.newEndTimeMs && b.newEndTimeMs > 0) {
-          setEndTimeMs(b.newEndTimeMs);
+          setEndTimeMs((prev) => {
+            if (b.newEndTimeMs > prev) {
+              const deltaSec = Math.round((b.newEndTimeMs - prev) / 1000);
+              if (deltaSec > 0) {
+                setExtendSeconds(deltaSec);
+                setShowExtend(true);
+                audioManager.play('extend');
+                window.setTimeout(() => setShowExtend(false), BANNER_VISIBLE_MS);
+              }
+            }
+            return b.newEndTimeMs;
+          });
         }
         // 3. 更新排名（同 userId 后到的覆盖前面的）
+        //    排序在更新完后用于反馈判断（"我是否第一？"）
+        let isSelfLeading = false;
         setRanking((prev) => {
           const next = prev.filter((e) => e.userId !== b.userId);
           next.push({
@@ -130,12 +180,48 @@ export function LiveRoomPage() {
             if (pb !== pa) return pb - pa;
             return a.ts - b2.ts;
           });
+          if (currentUserId != null && next[0]?.userId === currentUserId) {
+            isSelfLeading = true;
+          }
           return next;
         });
+
+        // 4. 反馈层
+        // 4a. 本人出价且更新后我排名第一 -> "领先！"
+        if (currentUserId != null && b.userId === currentUserId && isSelfLeading) {
+          audioManager.play('bid');
+          setShowLeading(true);
+          window.setTimeout(() => setShowLeading(false), TOAST_VISIBLE_MS);
+        }
+        // 4b. 我原本是第一名，被反超 -> "被超越！" + 振动
+        else if (
+          currentUserId != null &&
+          b.userId !== currentUserId &&
+          b.previousLeaderId === currentUserId
+        ) {
+          audioManager.play('outbid');
+          setShowOutbid(true);
+          window.setTimeout(() => setShowOutbid(false), TOAST_VISIBLE_MS);
+          if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+            try {
+              navigator.vibrate(200);
+            } catch {
+              // ignore — 部分浏览器在权限受限或不支持时会抛
+            }
+          }
+        }
       },
-      onExtend: (e) => {
+      onExtend: (e: ExtendMessage) => {
         if (e.newEndTimeMs && e.newEndTimeMs > 0) {
-          setEndTimeMs(e.newEndTimeMs);
+          setEndTimeMs((prev) => {
+            if (e.newEndTimeMs > prev) {
+              setExtendSeconds(e.extendSeconds);
+              setShowExtend(true);
+              audioManager.play('extend');
+              window.setTimeout(() => setShowExtend(false), BANNER_VISIBLE_MS);
+            }
+            return e.newEndTimeMs;
+          });
         }
       },
       onTimer: (t: TimerMessage) => {
@@ -144,8 +230,17 @@ export function LiveRoomPage() {
           setEndTimeMs(t.endTimeMs);
         }
       },
-      onFinished: () => {
+      onFinished: (f: FinishedMessage) => {
         // 拍卖结束：UI 通过倒计时归零自然切换为"已结束"态。
+        // 如果我是赢家，弹成交礼花
+        if (currentUserId != null && f.winnerId === currentUserId) {
+          audioManager.play('sold');
+          setShowSold(true);
+          window.setTimeout(() => setShowSold(false), CONFETTI_VISIBLE_MS);
+        } else {
+          // 拍卖结束（不论输赢）播放 win 提示音
+          audioManager.play('win');
+        }
       },
       onCancelled: () => {
         // 同上。
@@ -164,6 +259,11 @@ export function LiveRoomPage() {
 
   const handleBid = (price: string) => {
     if (connectionStatus !== 'connected') return;
+    // 第一次出价即视为用户手势，解锁 iOS 音频
+    if (!audioUnlockedRef.current) {
+      audioManager.unmuteOnUserGesture();
+      audioUnlockedRef.current = true;
+    }
     sendBid(price);
   };
 
@@ -225,8 +325,7 @@ export function LiveRoomPage() {
       <RankingPanel
         top={top}
         all={ranking}
-        // currentUserId 暂无，等 auth store 上线再传入
-        currentUserId={null}
+        currentUserId={currentUserId}
       />
 
       <BiddingPanel
@@ -237,6 +336,12 @@ export function LiveRoomPage() {
         disabled={connectionStatus !== 'connected'}
         onBid={handleBid}
       />
+
+      {/* 反馈层（Task 4.5） */}
+      <LeadingToast visible={showLeading} />
+      <OutbidToast visible={showOutbid} />
+      <ExtendBanner visible={showExtend} seconds={extendSeconds} />
+      <SoldConfetti visible={showSold} />
     </div>
   );
 }
