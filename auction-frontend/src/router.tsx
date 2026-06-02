@@ -1,9 +1,9 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import App from './App';
+import { LiveRoomPage } from './pages/h5/LiveRoomPage';
 
 // H5 pages (skeleton placeholders — real pages land in Tasks 4.3+)
 const H5Home = () => <div style={{ padding: 16 }}><h2>H5 首页</h2><p>即将上线：拍卖列表</p></div>;
-const H5AuctionRoom = () => <div style={{ padding: 16 }}><h2>直播间</h2><p>即将上线：实时出价 (Task 4.3+)</p></div>;
 const H5Pay = () => <div style={{ padding: 16 }}><h2>支付</h2><p>即将上线：订单支付</p></div>;
 const H5MyOrders = () => <div style={{ padding: 16 }}><h2>我的订单</h2><p>即将上线：订单列表</p></div>;
 
@@ -19,7 +19,7 @@ export const router = createBrowserRouter([
     children: [
       // H5 routes
       { index: true, element: <H5Home /> },
-      { path: 'auction/:id', element: <H5AuctionRoom /> },
+      { path: 'auction/:id', element: <LiveRoomPage /> },
       { path: 'pay/:orderId', element: <H5Pay /> },
       { path: 'my-orders', element: <H5MyOrders /> },
 
