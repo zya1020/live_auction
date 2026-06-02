@@ -6,6 +6,7 @@ import com.auction.auctionbackend.domain.user.dto.LoginRequest;
 import com.auction.auctionbackend.domain.user.dto.LoginResponse;
 import com.auction.auctionbackend.domain.user.dto.RegisterRequest;
 import com.auction.auctionbackend.domain.wallet.WalletRepository;
+import com.auction.auctionbackend.domain.wallet.WalletTransactionRepository;
 import com.auction.auctionbackend.error.BusinessException;
 import com.auction.auctionbackend.testsupport.AbstractIntegrationTest;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,6 +32,8 @@ class Integration_UserServiceTest extends AbstractIntegrationTest {
     @Autowired UserService userService;
     @Autowired UserRepository userRepository;
     @Autowired WalletRepository walletRepository;
+    @Autowired WalletTransactionRepository walletTransactionRepository;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     /**
      * Wipe the test phones / wallets between runs. The plan's tests use hard-coded
@@ -40,9 +43,12 @@ class Integration_UserServiceTest extends AbstractIntegrationTest {
     @BeforeEach
     @Transactional
     void cleanTestData() {
-        // Delete wallets first because they FK-reference user(id).
-        walletRepository.deleteAll();
-        userRepository.deleteAll();
+        // 绕开 FK 链直接 TRUNCATE（MySQL InnoDB TRUNCATE 不绕过 FK，需先关）
+        jdbcTemplate.execute("SET FOREIGN_KEY_CHECKS = 0");
+        for (String t : new String[]{"order_tbl", "auction_rule", "bid_record", "wallet_transaction", "wallet", "user"}) {
+            jdbcTemplate.execute("TRUNCATE TABLE " + t);
+        }
+        jdbcTemplate.execute("SET FOREIGN_KEY_CHECKS = 1");
     }
 
     @Test

@@ -40,13 +40,17 @@ class Integration_WalletServiceTest extends AbstractIntegrationTest {
     @Autowired WalletService walletService;
     @Autowired WalletRepository walletRepository;
     @Autowired UserRepository userRepository;
+    @Autowired com.auction.auctionbackend.domain.wallet.WalletTransactionRepository walletTransactionRepository;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     @BeforeEach
     @Transactional
     void cleanTestData() {
-        // Wallets first because they FK-reference user(id).
-        walletRepository.deleteAll();
-        userRepository.deleteAll();
+        jdbcTemplate.execute("SET FOREIGN_KEY_CHECKS = 0");
+        for (String t : new String[]{"order_tbl", "auction_rule", "bid_record", "wallet_transaction", "wallet", "user"}) {
+            jdbcTemplate.execute("TRUNCATE TABLE " + t);
+        }
+        jdbcTemplate.execute("SET FOREIGN_KEY_CHECKS = 1");
     }
 
     @Test
