@@ -917,18 +917,22 @@ CREATE TABLE auction (
     INDEX idx_auction_seller (seller_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- 竞拍规则表（注意 `increment` 是 MySQL 保留字，必须加反引号）
+-- 竞拍规则表
+-- 注意 1：`increment` 是 MySQL 保留字，必须加反引号
+-- 注意 2：MySQL 8.0 不允许列级 CHECK 引用其他列（错误 3813），
+--         跨列约束 `max_price > start_price` 必须用表级 CHECK 表达
 CREATE TABLE auction_rule (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
     auction_id BIGINT UNIQUE NOT NULL,
     start_price DECIMAL(12,2) NOT NULL DEFAULT 0 CHECK (start_price >= 0),
     `increment` DECIMAL(12,2) NOT NULL CHECK (`increment` > 0 AND `increment` <= 10000),
-    max_price DECIMAL(12,2) NULL CHECK (max_price IS NULL OR max_price > start_price),
+    max_price DECIMAL(12,2) NULL,
     auto_extend BOOLEAN NOT NULL DEFAULT TRUE,
     extend_seconds INT NOT NULL DEFAULT 30,
     duration_seconds INT NOT NULL DEFAULT 300 CHECK (duration_seconds > 0 AND duration_seconds <= 86400),
     pay_timeout_seconds INT NOT NULL DEFAULT 1800 CHECK (pay_timeout_seconds >= 60),
-    FOREIGN KEY (auction_id) REFERENCES auction(id)
+    FOREIGN KEY (auction_id) REFERENCES auction(id),
+    CONSTRAINT chk_auction_rule_max_price CHECK (max_price IS NULL OR max_price > start_price)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 ```
 
@@ -941,18 +945,28 @@ CREATE TABLE auction_rule (
 ```sql
 -- V4__init_bid.sql
 -- 出价记录表（决策 H6：UNIQUE 索引兜底防抖 + 分区表）
+--
+-- ⚠️ MySQL 8.0 限制：
+-- 1. 不支持在分区表上创建 FOREIGN KEY（错误 1506），
+--    auction_id / user_id 引用完整性由 service 层（BidService 写入前校验）保证。
+-- 2. 分区表的所有 UNIQUE 索引都必须包含分区列（错误 1503），
+--    所以主键和 debounce 唯一键都要把 created_at 拼进去。
+-- 3. 这导致 DB 层兜底从「2 秒窗去重」降级为「毫秒级精确去重」；
+--    2 秒窗去重改由业务层（Redis SETNX EX 2）保证。
+-- 4. H6「绝对不允许一笔出价扣两次钱」的三道防线：
+--    - 钱包 CAS（version 字段，决策 7）—— 主防线
+--    - Redis SETNX 2 秒去重（BidService）—— 业务层
+--    - DB 毫秒级 UNIQUE 索引（V4）—— 最后兜底
 
 CREATE TABLE bid_record (
-    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    id BIGINT NOT NULL AUTO_INCREMENT,
     auction_id BIGINT NOT NULL,
     user_id BIGINT NOT NULL,
     price DECIMAL(12,2) NOT NULL CHECK (price >= 0),
     debounce_key VARCHAR(64) NOT NULL,
     created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-    FOREIGN KEY (auction_id) REFERENCES auction(id),
-    FOREIGN KEY (user_id) REFERENCES user(id),
-    -- 决策 H6 关联：防抖兜底，1 秒内连点 5 次只有 1 次能写库成功
-    UNIQUE INDEX uk_bid_debounce (auction_id, user_id, debounce_key),
+    PRIMARY KEY (id, created_at),
+    UNIQUE INDEX uk_bid_debounce (auction_id, user_id, debounce_key, created_at),
     INDEX idx_bid_auction_time (auction_id, created_at DESC),
     INDEX idx_bid_user (user_id, created_at DESC)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
