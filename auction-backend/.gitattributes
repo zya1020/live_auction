@@ -3,6 +3,7 @@
 *.yml eol=lf
 *.yaml eol=lf
 *.properties eol=lf
+Dockerfile eol=lf
 *.java text
 *.xml text
 *.md text
