@@ -118,6 +118,16 @@ class CrossNodeAuctionE2E extends AbstractCrossNodeTest {
         for (String key : redis.keys("lock:auction:*")) {
             redis.delete(key);
         }
+        // Wipe rate-limiter buckets. Redisson stores per-user/per-auction QPS
+        // state under these keys; without cleanup the second test would see
+        // a stale 429 from the first test's userId (test users are minted with
+        // nanoTime() but recycled ids from a prior class run still linger).
+        for (String key : redis.keys("rate:*")) {
+            redis.delete(key);
+        }
+        for (String key : redis.keys("{rate:*")) {
+            redis.delete(key);
+        }
         // Don't touch ws:auction:* — those are Pub/Sub channels, not keys, so
         // redis.keys() returns nothing for them. Any in-flight pub/sub message
         // for a previous auction is simply ignored by the listener since the
@@ -264,6 +274,145 @@ class CrossNodeAuctionE2E extends AbstractCrossNodeTest {
             } catch (RuntimeException ignored) {
                 // best-effort
             }
+        }
+    }
+
+    @Test
+    void second_bid_triggers_extend_observed_on_other_node() throws Exception {
+        // ---------------------------------------------------------------
+        // Arrange: seller, two bidders with funded wallets, ACTIVE auction
+        // whose end_time is INSIDE the 10s auto-extend window (12s from now).
+        // AuctionRule.autoExtend=true and extendSeconds=30 — the bid landing
+        // in the last 10s will therefore push newEndTime = original + 30s.
+        // ---------------------------------------------------------------
+        User seller = userRepo.save(TestDataFactory.makeUser(User.Role.HOST));
+        User bidder1 = userRepo.save(TestDataFactory.makeUser(User.Role.BIDDER));
+        User bidder2 = userRepo.save(TestDataFactory.makeUser(User.Role.BIDDER));
+
+        walletRepo.save(makeWallet(bidder1.getId(), "1000"));
+        walletRepo.save(makeWallet(bidder2.getId(), "1000"));
+
+        Auction auction = auctionRepo.save(seedAuction(seller.getId()));
+
+        // Seed Redis hot-path state. Use endTime = now + 8s so the bid is
+        // guaranteed to land inside the EXTEND_WINDOW_MS=10_000L window
+        // (BidService step 8): now + 10_000 >= endTime && endTime > now.
+        // 8s leaves headroom over the typical 0.5–1s it takes for the
+        // STOMP send to be processed server-side. (The plan originally said
+        // 12s, but with a 10s extend window a 12s endTime is unreachable for
+        // the bid path — we adjusted to 8s to keep the test stable.)
+        long originalEndTimeMs = Instant.now().plusSeconds(8).toEpochMilli();
+        redis.opsForValue().set("auction:" + auction.getId() + ":status", "ACTIVE");
+        redis.opsForValue().set("auction:" + auction.getId() + ":current_price", "0");
+        redis.opsForValue().set("auction:" + auction.getId() + ":end_time", String.valueOf(originalEndTimeMs));
+
+        // ---------------------------------------------------------------
+        // Connect bidder1 to node1 and bidder2 to node2.
+        // ---------------------------------------------------------------
+        WebSocketStompClient client1 = new WebSocketStompClient(new StandardWebSocketClient());
+        StompSession s1 = client1.connectAsync(
+            "ws://localhost:" + NODE1_PORT + "/ws/auction?token=" + makeToken(bidder1.getId()),
+            new WebSocketHttpHeaders(),
+            new StompSessionHandlerAdapter() {
+                @Override
+                public void handleException(StompSession session, StompCommand command, StompHeaders headers, byte[] payload, Throwable exception) {
+                    log.error("s1 STOMP exception: command={}, err={}", command, exception.toString(), exception);
+                }
+
+                @Override
+                public void handleTransportError(StompSession session, Throwable exception) {
+                    log.error("s1 transport error: {}", exception.toString(), exception);
+                }
+            }
+        ).get(5, TimeUnit.SECONDS);
+
+        WebSocketStompClient client2 = new WebSocketStompClient(new StandardWebSocketClient());
+        StompSession s2 = client2.connectAsync(
+            "ws://localhost:" + NODE2_PORT + "/ws/auction?token=" + makeToken(bidder2.getId()),
+            new WebSocketHttpHeaders(),
+            new StompSessionHandlerAdapter() {
+                @Override
+                public void handleException(StompSession session, StompCommand command, StompHeaders headers, byte[] payload, Throwable exception) {
+                    log.error("s2 STOMP exception: command={}, err={}", command, exception.toString(), exception);
+                }
+
+                @Override
+                public void handleTransportError(StompSession session, Throwable exception) {
+                    log.error("s2 transport error: {}", exception.toString(), exception);
+                }
+            }
+        ).get(5, TimeUnit.SECONDS);
+
+        try {
+            // bidder2 subscribes to the auction topic on node2.
+            LinkedBlockingQueue<String> receivedOnNode2 = new LinkedBlockingQueue<>();
+            s2.subscribe("/topic/auction/" + auction.getId(), new StompFrameHandler() {
+                @Override
+                public Type getPayloadType(StompHeaders headers) {
+                    return byte[].class;
+                }
+
+                @Override
+                public void handleFrame(StompHeaders headers, Object payload) {
+                    receivedOnNode2.offer(new String((byte[]) payload, StandardCharsets.UTF_8));
+                }
+            });
+
+            // Wait for the SUBSCRIBE to register on the broker.
+            Thread.sleep(500);
+
+            // ---------------------------------------------------------------
+            // Act: bidder1 places a bid of 10 from node1, inside the extend
+            // window. BidService will (a) persist the bid, (b) bump Redis
+            // end_time by extendSeconds*1000 = 30_000ms, (c) publish a BID
+            // envelope carrying the new endTime in `newEndTimeMs`.
+            // ---------------------------------------------------------------
+            byte[] bidJsonBytes = "{\"price\":10}".getBytes(StandardCharsets.UTF_8);
+            s1.send("/app/auction/" + auction.getId() + "/bid", bidJsonBytes);
+
+            // ---------------------------------------------------------------
+            // Assert: bidder2 (subscribed on node2) receives the BID broadcast
+            // with the EXTEND signal embedded in `newEndTimeMs`.
+            //
+            // NOTE on wire shape: the v1 BidService implementation does NOT
+            // publish a separate "EXTEND" message type. The auto-extend
+            // decision (plan §2.3, design decision 3) simply updates the
+            // newEndTimeMs field of the regular BID broadcast. So the proof
+            // that EXTEND fired is exactly that the broadcast on the other
+            // node carries newEndTimeMs = originalEndTimeMs + 30_000ms.
+            // ---------------------------------------------------------------
+            String bidMsg = receivedOnNode2.poll(10, TimeUnit.SECONDS);
+            assertThat(bidMsg)
+                .as("node2 should receive the BID-with-EXTEND broadcast within 10s")
+                .isNotNull();
+            assertThat(bidMsg).contains("\"type\":\"BID\"");
+            assertThat(bidMsg).contains("\"userId\":" + bidder1.getId());
+            assertThat(bidMsg).contains("\"auctionId\":" + auction.getId());
+
+            // The BigDecimal wire shape: ["java.math.BigDecimal",10]
+            assertThat(bidMsg).contains("\"price\":[\"java.math.BigDecimal\",10]");
+
+            // The key EXTEND assertion: newEndTimeMs in the broadcast is the
+            // original endTime + extendSeconds(30)*1000. Redis stores the
+            // extended time as a raw ms-long string, so the broadcast carries
+            // the same number (no BigDecimal tag because the field is Long).
+            // We assert the broadcast matches Redis and the delta is ~30s.
+            String redisEndStr = redis.opsForValue().get("auction:" + auction.getId() + ":end_time");
+            assertThat(redisEndStr).isNotNull();
+            long redisEnd = Long.parseLong(redisEndStr);
+            long redisDelta = redisEnd - originalEndTimeMs;
+            assertThat(redisDelta)
+                .as("Redis end_time delta should be extendSeconds*1000 = 30_000ms")
+                .isBetween(29_000L, 31_000L);
+
+            // The broadcast's newEndTimeMs should match the Redis value.
+            String expectedNewEndMs = "\"newEndTimeMs\":" + redisEnd;
+            assertThat(bidMsg)
+                .as("broadcast.newEndTimeMs should carry the extended end time (Redis=%s)", redisEnd)
+                .contains(expectedNewEndMs);
+        } finally {
+            try { s1.disconnect(); } catch (RuntimeException ignored) {}
+            try { s2.disconnect(); } catch (RuntimeException ignored) {}
         }
     }
 
