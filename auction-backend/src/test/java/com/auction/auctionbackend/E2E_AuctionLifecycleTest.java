@@ -214,20 +214,20 @@ class E2E_AuctionLifecycleTest extends AbstractIntegrationTest {
         //    OrderService.pay() persists status=PAID, deducts frozen
         //    balance, and publishes OrderPaidEvent. The downstream
         //    OrderEventListener chain then publishes OrderClosedEvent;
-        //    the state machine PAID → CLOSED transition is wired in
-        //    a later task (the listener only logs today). The order
-        //    therefore stays in PAID at this point.
+        //    OrderEventListener.onClosed drives the state machine
+        //    PAID → CLOSED synchronously. The order therefore ends in
+        //    CLOSED by the time pay() returns.
         // -------------------------------------------------------------
         Order paid = orderService.pay(orderId, buyer.getId());
-        assertThat(paid.getStatus()).isEqualTo(Order.Status.PAID);
+        assertThat(paid.getStatus()).isEqualTo(Order.Status.CLOSED);
 
         // -------------------------------------------------------------
-        // 9. Verify order = PAID (post-deduct), wallet frozen decremented
+        // 9. Verify order = CLOSED (post-deduct), wallet frozen decremented
         //    to 0, balance 900 unchanged (deduct only touches frozen),
         //    PAY_DEDUCT tx recorded.
         // -------------------------------------------------------------
         Order afterPay = orderRepository.findById(orderId).orElseThrow();
-        assertThat(afterPay.getStatus()).isEqualTo(Order.Status.PAID);
+        assertThat(afterPay.getStatus()).isEqualTo(Order.Status.CLOSED);
         assertThat(afterPay.getPaidAmount()).isEqualByComparingTo("100");
         assertThat(afterPay.getTransactionId()).startsWith("MOCK-");
         assertThat(afterPay.getPaidAt()).isNotNull();

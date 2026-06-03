@@ -103,8 +103,8 @@ class Integration_PayOrderTest extends AbstractIntegrationTest {
         // Act
         Order paid = orderService.pay(saved.getId(), buyer.getId());
 
-        // Assert: order row updated
-        assertThat(paid.getStatus()).isEqualTo(Order.Status.PAID);
+        // Assert: order row updated (PAID → CLOSED via OrderEventListener)
+        assertThat(paid.getStatus()).isEqualTo(Order.Status.CLOSED);
         assertThat(paid.getPaidAmount()).isEqualByComparingTo("30.00");
         assertThat(paid.getTransactionId()).startsWith("MOCK-");
         assertThat(paid.getPaidAt()).isNotNull();
@@ -122,9 +122,9 @@ class Integration_PayOrderTest extends AbstractIntegrationTest {
         assertThat(tx.getRefOrderId()).isEqualTo(saved.getId());
 
         // Assert: persisted in DB (a re-read confirms the @Transactional
-        // commit landed)
+        // commit landed AND the OrderEventListener chain drove PAID → CLOSED)
         Order reloadedOrder = orderRepository.findById(saved.getId()).orElseThrow();
-        assertThat(reloadedOrder.getStatus()).isEqualTo(Order.Status.PAID);
+        assertThat(reloadedOrder.getStatus()).isEqualTo(Order.Status.CLOSED);
     }
 
     @Test

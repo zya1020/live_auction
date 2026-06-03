@@ -1,5 +1,6 @@
 package com.auction.auctionbackend.domain.order.statemachine;
 
+import com.auction.auctionbackend.domain.order.Order;
 import com.auction.auctionbackend.event.AuctionReListedEvent;
 import com.auction.auctionbackend.event.OrderClosedEvent;
 import com.auction.auctionbackend.event.OrderPaidEvent;
@@ -14,22 +15,17 @@ import org.springframework.stereotype.Component;
  * Side-effect handler for the domain events published by
  * {@link OrderStateChangeListener} when the order state machine advances.
  *
- * <p>Responsibilities split across the events:
+ * <p>Responsibilities:
  * <ul>
- *   <li>{@link OrderPaidEvent} — wallet deduction has already happened inside
- *       {@code OrderService.pay()}; this listener only publishes a downstream
- *       {@link OrderClosedEvent} so the CLOSE transition can be chained
- *       (PAID → CLOSED) by a higher-level orchestrator. A future task will
- *       broadcast the PAID notification to the STOMP topic.</li>
- *   <li>{@link OrderTimeoutEvent} — publish an {@link AuctionReListedEvent} so
- *       the underlying auction can be re-listed, mirroring the design §6.2
- *       contract.</li>
- *   <li>{@link OrderClosedEvent} — log only for now; a future task will
- *       broadcast the CLOSED notification.</li>
+ *   <li>{@link OrderPaidEvent} — wallet deduction has already happened in
+ *       {@code OrderService.pay()}; this listener publishes a downstream
+ *       {@link OrderClosedEvent} so the PAID → CLOSED transition can be
+ *       chained.</li>
+ *   <li>{@link OrderClosedEvent} — drives the order state machine
+ *       PAID → CLOSED (sends the CLOSE event).</li>
+ *   <li>{@link OrderTimeoutEvent} — publishes an {@link AuctionReListedEvent}
+ *       so the underlying auction can be re-listed (design §6.2).</li>
  * </ul>
- *
- * <p>This class is intentionally thin and idempotent: re-delivery of the same
- * domain event is fine because each handler is a single short call.</p>
  */
 @Component
 public class OrderEventListener {
@@ -37,17 +33,14 @@ public class OrderEventListener {
     private static final Logger log = LoggerFactory.getLogger(OrderEventListener.class);
 
     private final ApplicationEventPublisher publisher;
+    private final OrderStateMachineService orderStateMachineService;
 
-    public OrderEventListener(ApplicationEventPublisher publisher) {
+    public OrderEventListener(ApplicationEventPublisher publisher,
+                              OrderStateMachineService orderStateMachineService) {
         this.publisher = publisher;
+        this.orderStateMachineService = orderStateMachineService;
     }
 
-    /**
-     * Fired after an order transitions to PAID. The wallet deduction has
-     * already happened in {@code OrderService.pay()} before the PAY event
-     * was sent. We publish a downstream {@link OrderClosedEvent} so the
-     * CLOSE transition can be chained.
-     */
     @EventListener
     public void onPaid(OrderPaidEvent event) {
         log.info("order {} PAID by buyer {} amount {} — publishing OrderClosedEvent",
@@ -55,26 +48,22 @@ public class OrderEventListener {
         publisher.publishEvent(new OrderClosedEvent(event.orderId()));
     }
 
-    /**
-     * Fired after an order times out (PENDING → TIMEOUT). Per design §6.2
-     * the underlying auction is re-listed; we forward a
-     * {@link AuctionReListedEvent} that the auction state machine will
-     * consume (Task 1.4 already wires that side).
-     */
+    @EventListener
+    public void onClosed(OrderClosedEvent event) {
+        log.info("order {} CLOSED event — driving state machine PAID → CLOSED",
+            event.orderId());
+        try {
+            orderStateMachineService.sendEvent(event.orderId(), Order.Event.CLOSE);
+        } catch (Exception e) {
+            log.warn("Failed to drive order {} to CLOSED via state machine: {}",
+                event.orderId(), e.getMessage());
+        }
+    }
+
     @EventListener
     public void onTimeout(OrderTimeoutEvent event) {
         log.info("order {} TIMEOUT — publishing AuctionReListedEvent for auction {}",
             event.orderId(), event.auctionId());
         publisher.publishEvent(new AuctionReListedEvent(event.auctionId()));
-    }
-
-    /**
-     * Fired after an order is closed (PAID → CLOSED). Future task: broadcast
-     * the CLOSED notification over STOMP.
-     */
-    @EventListener
-    public void onClosed(OrderClosedEvent event) {
-        log.info("order {} CLOSED — STOMP broadcast is wired in a later task",
-            event.orderId());
     }
 }
