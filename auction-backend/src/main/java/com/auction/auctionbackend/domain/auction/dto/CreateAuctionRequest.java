@@ -8,6 +8,7 @@ public record CreateAuctionRequest(
     @NotBlank @Size(max = 200) String title,
     @Size(max = 500) String coverUrl,
     String description,
+    @Size(max = 500) String liveStreamUrl,
     @NotNull @DecimalMin("0") BigDecimal startPrice,
     @NotNull @DecimalMin("0.01") @DecimalMax("10000") BigDecimal increment,
     @DecimalMin("0.01") BigDecimal maxPrice,

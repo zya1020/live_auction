@@ -115,7 +115,7 @@ class E2E_AuctionLifecycleTest extends AbstractIntegrationTest {
         // 2. Host creates auction (PENDING).
         // -------------------------------------------------------------
         var resp = auctionService.create(host.getId(), new CreateAuctionRequest(
-            "限量球鞋", null, "介绍",
+            "限量球鞋", null, "介绍", null,
             new BigDecimal("0"), new BigDecimal("100"), null,
             true, 30, 300, LocalDateTime.now().plusSeconds(60)
         ));

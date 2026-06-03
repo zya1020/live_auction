@@ -34,6 +34,7 @@ public class AuctionService {
         a.setTitle(req.title());
         a.setCoverUrl(req.coverUrl());
         a.setDescription(req.description());
+        a.setLiveStreamUrl(req.liveStreamUrl());
         a.setStatus(Auction.Status.PENDING);
         a.setStartTime(req.startTime().toInstant(ZoneOffset.UTC));
         a.setEndTime(req.startTime().plusSeconds(req.durationSeconds()).toInstant(ZoneOffset.UTC));

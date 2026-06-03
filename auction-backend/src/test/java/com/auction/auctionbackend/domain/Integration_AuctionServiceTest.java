@@ -31,7 +31,7 @@ class Integration_AuctionServiceTest extends AbstractIntegrationTest {
     void create_auction_with_rule() {
         User host = userRepository.save(TestDataFactory.makeUser(User.Role.HOST));
         AuctionResponse resp = auctionService.create(host.getId(), new CreateAuctionRequest(
-            "限量版球鞋", "https://x.com/shoe.jpg", "介绍",
+            "限量版球鞋", "https://x.com/shoe.jpg", "介绍", null,
             new BigDecimal("0"), new BigDecimal("10"), new BigDecimal("10000"),
             true, 30, 300, LocalDateTime.now().plusMinutes(1)
         ));
@@ -44,7 +44,7 @@ class Integration_AuctionServiceTest extends AbstractIntegrationTest {
     void modify_after_start_throws_40003() {
         User host = userRepository.save(TestDataFactory.makeUser(User.Role.HOST));
         AuctionResponse created = auctionService.create(host.getId(), new CreateAuctionRequest(
-            "t", null, null,
+            "t", null, null, null,
             new BigDecimal("0"), new BigDecimal("10"), null,
             true, 30, 300, LocalDateTime.now().plusMinutes(1)
         ));
@@ -65,7 +65,7 @@ class Integration_AuctionServiceTest extends AbstractIntegrationTest {
         User host = userRepository.save(TestDataFactory.makeUser(User.Role.HOST));
         User other = userRepository.save(TestDataFactory.makeUser(User.Role.HOST));
         AuctionResponse created = auctionService.create(host.getId(), new CreateAuctionRequest(
-            "t", null, null, new BigDecimal("0"), new BigDecimal("10"), null,
+            "t", null, null, null, new BigDecimal("0"), new BigDecimal("10"), null,
             true, 30, 300, LocalDateTime.now().plusMinutes(1)
         ));
         assertThatThrownBy(() -> auctionService.modify(
@@ -80,5 +80,31 @@ class Integration_AuctionServiceTest extends AbstractIntegrationTest {
     void list_returns_active_and_pending() {
         List<AuctionResponse> all = auctionService.list(0, 20);
         assertThat(all).isNotNull();
+    }
+
+    @Test
+    void create_persists_liveStreamUrl_and_returns_in_response() {
+        // Plan v1.1 issue #3: the Auction entity already had liveStreamUrl,
+        // but the CreateAuctionRequest DTO silently dropped it. After v1.3
+        // the DTO accepts the field, AuctionService.create copies it onto
+        // the entity, and AuctionResponse.from(...) surfaces it.
+        User host = userRepository.save(TestDataFactory.makeUser(User.Role.HOST));
+        String url = "https://live.example.com/rooms/abc123?token=xyz";
+        AuctionResponse resp = auctionService.create(host.getId(), new CreateAuctionRequest(
+            "直播球鞋", null, "description", url,
+            new BigDecimal("0"), new BigDecimal("10"), null,
+            true, 30, 300, LocalDateTime.now().plusMinutes(1)
+        ));
+
+        // Response carries the URL.
+        assertThat(resp.liveStreamUrl()).isEqualTo(url);
+
+        // Entity is persisted with the URL (round-trip via the repository).
+        Auction reloaded = auctionRepository.findById(resp.id()).orElseThrow();
+        assertThat(reloaded.getLiveStreamUrl()).isEqualTo(url);
+
+        // GET path returns it too.
+        AuctionResponse fetched = auctionService.get(resp.id());
+        assertThat(fetched.liveStreamUrl()).isEqualTo(url);
     }
 }
