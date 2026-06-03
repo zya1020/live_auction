@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Structured logging config (design §11.1, plan Task 5.1).
+
+  All log lines are emitted as JSON to stdout. Business / request-scoped
+  context is propagated through SLF4J MDC and surfaced as top-level JSON
+  fields by the logstash encoder (see includeMdcKeyName below).
+
+  MDC keys:
+    - traceId   32-char hex; populated by TraceIdUtil / HTTP+STOMP interceptors
+    - auctionId business context; controllers put this on bid / order paths
+    - userId    business context; mirrors request attribute "currentUserId"
+-->
+<configuration>
+  <appender name="JSON" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+      <includeMdcKeyName>traceId</includeMdcKeyName>
+      <includeMdcKeyName>auctionId</includeMdcKeyName>
+      <includeMdcKeyName>userId</includeMdcKeyName>
+    </encoder>
+  </appender>
+  <root level="INFO">
+    <appender-ref ref="JSON"/>
+  </root>
+</configuration>

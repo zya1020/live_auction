@@ -1,5 +1,6 @@
 package com.auction.auctionbackend.config;
 
+import com.auction.auctionbackend.ws.TraceIdInterceptor;
 import com.auction.auctionbackend.ws.UserIdChannelInterceptor;
 import com.auction.auctionbackend.ws.WebSocketAuthInterceptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,6 +24,9 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
  *       controllers (BidController lands in Task 2.3).</li>
  *   <li>{@link UserIdChannelInterceptor} elevates the authenticated userId from
  *       the session attributes to the message {@code Principal}.</li>
+ *   <li>{@link TraceIdInterceptor} copies the STOMP {@code traceId} native
+ *       header (design §11.3) into SLF4J MDC for the lifetime of the frame so
+ *       every log line is JSON-tagged with the same trace id.</li>
  * </ul>
  *
  * <p>Allowed origins use {@code *} for development; production deployment must
@@ -49,6 +53,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void configureClientInboundChannel(ChannelRegistration registration) {
-        registration.interceptors(new UserIdChannelInterceptor());
+        // Order matters: TraceIdInterceptor first so MDC is populated before
+        // UserIdChannelInterceptor (and any downstream @MessageMapping handler)
+        // runs.
+        registration.interceptors(new TraceIdInterceptor(), new UserIdChannelInterceptor());
     }
 }
