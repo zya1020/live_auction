@@ -1,0 +1,4 @@
+auction:
+  node:
+    id: ws-node2
+    port: 8080

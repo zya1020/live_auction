@@ -1,0 +1,76 @@
+
+         /\      Grafana   /‾‾/  
+    /\  /  \     |\  __   /  /   
+   /  \/    \    | |/ /  /   ‾‾\ 
+  /          \   |   (  |  (‾)  |
+ / __________ \  |_|\_\  \_____/ 
+
+
+     execution: local
+        script: k6/ws-load-test.js
+        output: -
+
+     scenarios: (100.00%) 1 scenario, 50 max VUs, 40s max duration (incl. graceful stop):
+              * default: 50 looping VUs for 10s (gracefulStop: 30s)
+
+
+running (01.0s), 50/50 VUs, 972 complete and 0 interrupted iterations
+default   [  10% ] 50 VUs  01.0s/10s
+
+running (02.0s), 50/50 VUs, 1147 complete and 0 interrupted iterations
+default   [  20% ] 50 VUs  02.0s/10s
+
+running (03.2s), 50/50 VUs, 1247 complete and 0 interrupted iterations
+default   [  32% ] 50 VUs  03.2s/10s
+
+running (04.0s), 50/50 VUs, 1254 complete and 0 interrupted iterations
+default   [  40% ] 50 VUs  04.0s/10s
+
+running (05.4s), 50/50 VUs, 1257 complete and 0 interrupted iterations
+default   [  54% ] 50 VUs  05.4s/10s
+
+running (06.1s), 50/50 VUs, 1259 complete and 0 interrupted iterations
+default   [  61% ] 50 VUs  06.1s/10s
+
+running (07.1s), 50/50 VUs, 1262 complete and 0 interrupted iterations
+default   [  71% ] 50 VUs  07.1s/10s
+
+running (08.0s), 50/50 VUs, 1265 complete and 0 interrupted iterations
+default   [  80% ] 50 VUs  08.0s/10s
+
+running (09.0s), 50/50 VUs, 1385 complete and 0 interrupted iterations
+default   [  90% ] 50 VUs  09.0s/10s
+
+running (10.0s), 49/50 VUs, 1556 complete and 0 interrupted iterations
+default ↓ [ 100% ] 50 VUs  10s
+
+
+  █ THRESHOLDS 
+
+    ws_session_duration
+    ✗ 'avg>60000' avg=309.86ms
+
+
+  █ TOTAL RESULTS 
+
+    EXECUTION
+    iteration_duration....: avg=311.72ms min=2.66ms med=42.12ms max=9.75s p(90)=356.72ms p(95)=937.87ms
+    iterations............: 1605   160.263531/s
+    vus...................: 50     min=50       max=50
+    vus_max...............: 50     min=50       max=50
+
+    NETWORK
+    data_received.........: 123 kB 12 kB/s
+    data_sent.............: 107 kB 11 kB/s
+
+    WEBSOCKET
+    ws_connecting.........: avg=309.81ms min=2.11ms med=42.12ms max=9.75s p(90)=354.4ms  p(95)=937.87ms
+    ws_session_duration...: avg=309.86ms min=2.66ms med=42.12ms max=9.75s p(90)=354.4ms  p(95)=937.87ms
+    ws_sessions...........: 1605   160.263531/s
+
+
+
+
+running (10.0s), 00/50 VUs, 1605 complete and 0 interrupted iterations
+default ✓ [ 100% ] 50 VUs  10s
+time="2026-06-03T17:59:35+08:00" level=error msg="thresholds on metrics 'ws_session_duration' have been crossed"

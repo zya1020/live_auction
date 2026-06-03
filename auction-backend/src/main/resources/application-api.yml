@@ -1,0 +1,2 @@
+# api profile marker — explicit no-op so spring.profiles.active: api is intentional.
+# All configuration is inherited from application.yml defaults.
