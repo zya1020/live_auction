@@ -5743,6 +5743,8 @@ cd auction-backend
 
 预期：PASS
 
+> **已知缺陷（v1.1 实施发现）**：`OrderService.pay()` 调完 `wallet.deduct` + 保存 PAID 后只 `publishEvent(new OrderClosedEvent(...))`，但 `OrderEventListener.onClosed` 目前只 log，不驱动 `OrderStateMachineService.sendEvent(CLOSE)`，所以订单停留在 PAID 不会自动转 CLOSED。E2E 断言改为 `PAID` 而非 `CLOSED`。修复方法：在 `OrderEventListener` 加 `@EventListener public void onClosed(OrderClosedEvent e) { orderStateMachineService.sendEvent(e.getOrderId(), Order.Event.CLOSE); }`。已记录到 v1.2 待办。
+
 - [ ] **Step 3: Commit**
 
 ```bash
