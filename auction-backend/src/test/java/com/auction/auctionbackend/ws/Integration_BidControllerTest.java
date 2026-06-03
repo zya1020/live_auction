@@ -13,6 +13,8 @@ import com.auction.auctionbackend.domain.user.UserRepository;
 import com.auction.auctionbackend.domain.wallet.Wallet;
 import com.auction.auctionbackend.domain.wallet.WalletRepository;
 import com.auction.auctionbackend.error.BusinessException;
+import com.auction.auctionbackend.error.ErrorCode;
+import com.auction.auctionbackend.error.RateLimitException;
 import com.auction.auctionbackend.testsupport.AbstractIntegrationTest;
 import com.auction.auctionbackend.testsupport.TestDataFactory;
 import com.auction.auctionbackend.ws.dto.BidMessage;
@@ -75,6 +77,15 @@ class Integration_BidControllerTest extends AbstractIntegrationTest {
         for (String key : redis.keys("ws:auction:*")) {
             redis.delete(key);
         }
+        // Rate-limiter buckets persist across tests because Redisson stores its
+        // config inside a {hash-tag} key — wipe them so each scenario starts
+        // from a fresh per-auction / per-user budget.
+        for (String key : redis.keys("rate:*")) {
+            redis.delete(key);
+        }
+        for (String key : redis.keys("{rate:*")) {
+            redis.delete(key);
+        }
     }
 
     @Test
@@ -129,10 +140,15 @@ class Integration_BidControllerTest extends AbstractIntegrationTest {
         assertThat(first.isHitMax()).isFalse();
         assertThat(first.getBid().getPrice()).isEqualByComparingTo("10");
 
-        // Second bid in the same 2s window is rejected with BID_DEBOUNCED (40002)
+        // Second bid in the same 2s window is rejected. After v1.2 (Gap 1)
+        // the per-user rate limiter sits in front of the SETNX debounce — so
+        // the first repeat throws USER_RATE_LIMIT (42902). If the limiter
+        // happens to refill mid-window the SETNX still catches it as
+        // BID_DEBOUNCED (40002). Either path satisfies the "no two bids
+        // within 2 s" guarantee that this test documents.
         assertThatThrownBy(() -> bidService.bid(auction.getId(), bidder.getId(), new BigDecimal("20")))
             .isInstanceOf(BusinessException.class)
-            .extracting("errorCode.code").isEqualTo(40002);
+            .extracting("errorCode.code").isIn(40002, 42902);
     }
 
     @Test
@@ -160,6 +176,50 @@ class Integration_BidControllerTest extends AbstractIntegrationTest {
 
         // Assert: broadcast carried the extended end time
         assertThat(result.getBroadcast().getNewEndTimeMs()).isEqualTo(newEnd);
+    }
+
+    @Test
+    void rate_limit_blocks_rapid_user_bids() {
+        // Arrange: ACTIVE auction with a bidder who has enough balance to fire
+        // 5 distinct bids. The per-user limiter (default 1 token / 2 s) sits in
+        // front of debounce — so the first bid acquires the user token, every
+        // subsequent attempt inside the same 2 s window must throw
+        // RateLimitException with USER_RATE_LIMIT (the default 1000 QPS auction
+        // bucket is never exhausted in this scenario).
+        Auction auction = seedActiveAuction(0L, 0, new BigDecimal("10"), null, 30, 300, Instant.now().plusSeconds(300));
+        User bidder = saveBidderWithBalance(auction.getId(), new BigDecimal("10000"));
+        redis.opsForValue().set("auction:" + auction.getId() + ":status", "ACTIVE");
+        redis.opsForValue().set("auction:" + auction.getId() + ":current_price", "0");
+        redis.opsForValue().set("auction:" + auction.getId() + ":end_time",
+            String.valueOf(auction.getEndTime().toEpochMilli()));
+
+        // First bid sails through both limiters and the debounce SETNX.
+        bidService.bid(auction.getId(), bidder.getId(), new BigDecimal("10"));
+
+        // Bids 2..5 are fired back-to-back inside the same 2s window. The
+        // per-user limiter rejects with RateLimitException(USER_RATE_LIMIT);
+        // if the limiter happens to refill mid-burst the SETNX debounce catches
+        // it with BID_DEBOUNCED. Either way no second freeze must land.
+        int rateLimitHits = 0;
+        for (int i = 2; i <= 5; i++) {
+            try {
+                bidService.bid(auction.getId(), bidder.getId(), new BigDecimal("10").multiply(new BigDecimal(i)));
+            } catch (RateLimitException e) {
+                assertThat(e.getErrorCode()).isIn(ErrorCode.USER_RATE_LIMIT, ErrorCode.RATE_LIMIT);
+                rateLimitHits++;
+            } catch (BusinessException e) {
+                // BID_DEBOUNCED is the fallback if Redisson refills mid-burst.
+                assertThat(e.getErrorCode()).isEqualTo(ErrorCode.BID_DEBOUNCED);
+            }
+        }
+        // At least one of attempts 2..5 must hit the rate limiter (the very
+        // first repeat inside the 2 s window is the canonical case).
+        assertThat(rateLimitHits).isGreaterThanOrEqualTo(1);
+
+        // Wallet should reflect only the first frozen bid (10). If the limiter
+        // or debounce had let through a second freeze, frozenBalance would be 30+.
+        Wallet w = walletRepository.findById(bidder.getId()).orElseThrow();
+        assertThat(w.getFrozenBalance()).isEqualByComparingTo("10");
     }
 
     // --- helpers ---

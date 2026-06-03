@@ -7,6 +7,7 @@ import com.auction.auctionbackend.domain.auction.AuctionRuleRepository;
 import com.auction.auctionbackend.domain.wallet.WalletService;
 import com.auction.auctionbackend.error.BusinessException;
 import com.auction.auctionbackend.error.ErrorCode;
+import com.auction.auctionbackend.rate.RateLimiterService;
 import com.auction.auctionbackend.util.DebounceKeyUtil;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -114,6 +115,9 @@ public class BidService {
     private StringRedisTemplate redis;
 
     @Autowired
+    private RateLimiterService rateLimiterService;
+
+    @Autowired
     @Qualifier("bidAccepted")
     private Counter bidAcceptedCounter;
 
@@ -131,6 +135,15 @@ public class BidService {
     @Transactional
     public BidResult bid(Long auctionId, Long userId, BigDecimal price) {
         try {
+            // 0. Rate limiting (plan Task 2.8). Order matters: the auction-wide cap
+            //    is checked before the per-user cap so a runaway crowd cannot drain
+            //    every user's individual 2 s cooldown by hammering one auction. Both
+            //    throw RateLimitException with retryAfter — GlobalExceptionHandler
+            //    surfaces it as 429 + Retry-After. They run before debounce so a
+            //    user spamming SETNX losses also burns the user-bucket token.
+            rateLimiterService.checkAuctionQps(auctionId);
+            rateLimiterService.checkUserQps(userId, auctionId);
+
             // 1. Debounce: 2s SETNX. The DB UNIQUE index is the millisecond-precise
             //    safety net for clock-skew / Redis-outage races.
             String debounceKey = DEBOUNCE_PREFIX + userId + ":" + auctionId + DEBOUNCE_SUFFIX;

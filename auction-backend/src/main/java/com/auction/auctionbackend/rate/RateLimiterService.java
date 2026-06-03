@@ -38,11 +38,10 @@ import org.springframework.stereotype.Service;
  * invoking it per request is safe (and avoids a bootstrap step that would
  * otherwise have to iterate all live auctions on startup).
  *
- * <p>TODO(2.8-wiring): {@code BidService.bid()} (Task 2.3) was implemented
- * before this service existed and does not yet call the two checks. The
- * 1-line wiring (add {@code @Autowired RateLimiterService rateLimiter;} +
- * two calls at the top of {@code bid()}) is intentionally deferred to a
- * follow-up so this task stays scoped to the limiter itself.
+ * <p>Wired into {@code BidService.bid()} as step 0 (before the SETNX debounce):
+ * the auction cap is checked first so a thundering herd cannot drain every
+ * user's individual 2 s cooldown bucket by burning the per-user check on a
+ * single hot auction.
  */
 @Service
 public class RateLimiterService {

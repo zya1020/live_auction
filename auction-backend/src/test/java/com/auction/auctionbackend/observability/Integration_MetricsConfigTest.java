@@ -61,6 +61,10 @@ class Integration_MetricsConfigTest extends AbstractIntegrationTest {
         for (String key : redis.keys("auction:*")) { redis.delete(key); }
         for (String key : redis.keys("bid:*")) { redis.delete(key); }
         for (String key : redis.keys("ws:auction:*")) { redis.delete(key); }
+        // Wipe the Redisson rate-limiter buckets so each test re-acquires
+        // fresh per-auction / per-user budgets.
+        for (String key : redis.keys("rate:*")) { redis.delete(key); }
+        for (String key : redis.keys("{rate:*")) { redis.delete(key); }
     }
 
     @Test
@@ -96,12 +100,17 @@ class Integration_MetricsConfigTest extends AbstractIntegrationTest {
         redis.opsForValue().set("auction:" + saved.getId() + ":end_time",
             String.valueOf(saved.getEndTime().toEpochMilli()));
 
-        // Act: one accepted bid + one debounced reject.
+        // Act: one accepted bid + one rejected. After v1.2 (Gap 1) the
+        // RateLimiterService sits in front of the SETNX debounce, so the
+        // second back-to-back bid is rejected with USER_RATE_LIMIT before
+        // the debounce branch runs. Either reject path increments the
+        // auction.bid.rejected counter with the matching ErrorCode tag.
         bidService.bid(saved.getId(), bidder.getId(), new BigDecimal("10"));
         try {
             bidService.bid(saved.getId(), bidder.getId(), new BigDecimal("20"));
         } catch (Exception ignored) {
-            // expected — BID_DEBOUNCED; the counter must have ticked before the throw
+            // expected — USER_RATE_LIMIT (preferred) or BID_DEBOUNCED (fallback);
+            // either way the counter ticks before the throw.
         }
 
         // Assert: prometheus exposition exposes both metric names.
@@ -114,9 +123,14 @@ class Integration_MetricsConfigTest extends AbstractIntegrationTest {
             .as("auction.bid.accepted counter should be exposed after a successful bid")
             .contains("auction_bid_accepted_total");
         assertThat(body)
-            .as("auction.bid.rejected counter should be exposed after a debounced reject")
+            .as("auction.bid.rejected counter should be exposed after a rejected bid")
             .contains("auction_bid_rejected_total");
-        // The reason tag should surface the stable ErrorCode name (BID_DEBOUNCED).
-        assertThat(body).contains("reason=\"BID_DEBOUNCED\"");
+        // The reason tag should surface a stable ErrorCode name. USER_RATE_LIMIT
+        // is the canonical reject in this scenario (limiter sits before debounce);
+        // BID_DEBOUNCED is the legacy fallback if the limiter ever refills mid-call.
+        assertThat(body).containsAnyOf(
+            "reason=\"USER_RATE_LIMIT\"",
+            "reason=\"BID_DEBOUNCED\""
+        );
     }
 }
