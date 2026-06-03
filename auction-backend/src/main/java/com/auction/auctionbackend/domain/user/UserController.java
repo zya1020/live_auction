@@ -1,5 +1,8 @@
 package com.auction.auctionbackend.domain.user;
 
+import com.auction.auctionbackend.domain.order.Order;
+import com.auction.auctionbackend.domain.order.OrderRepository;
+import com.auction.auctionbackend.domain.order.dto.OrderResponse;
 import com.auction.auctionbackend.domain.user.dto.LoginRequest;
 import com.auction.auctionbackend.domain.user.dto.LoginResponse;
 import com.auction.auctionbackend.domain.user.dto.RegisterRequest;
@@ -27,7 +30,8 @@ import java.util.List;
  *       by {@link com.auction.auctionbackend.security.RestAuthInterceptor} after
  *       JWT validation, not by a query string or header.</li>
  *   <li>{@code /{id}} — public read so the H5 profile page can render.</li>
- *   <li>{@code /{id}/orders} — placeholder, wired up in Task 3.2.</li>
+ *   <li>{@code /{id}/orders} — returns the buyer's order history in
+ *       descending {@code createdAt} order (Task 3.2 + Gap 3).</li>
  * </ul>
  */
 @RestController
@@ -35,6 +39,8 @@ import java.util.List;
 public class UserController {
 
     @Autowired UserService userService;
+
+    @Autowired OrderRepository orderRepository;
 
     @PostMapping("/register")
     public ApiResponse<LoginResponse> register(@RequestBody @Valid RegisterRequest req) {
@@ -56,11 +62,17 @@ public class UserController {
         return ApiResponse.ok(userService.getById(id));
     }
 
+    /**
+     * List every order belonging to the buyer, newest first. The repository
+     * sort key matches the table index ({@code idx_order_buyer_id_created_at})
+     * so this query stays index-only even for power buyers with hundreds of
+     * orders. Returns {@link OrderResponse} projections rather than the raw
+     * {@link Order} entity to keep internal-only columns (audit timestamps,
+     * payment intent ids) out of the JSON payload.
+     */
     @GetMapping("/{id}/orders")
-    public ApiResponse<List<?>> myOrders(@PathVariable Long id) {
-        // Real implementation lands in Task 3.2; placeholder returns an empty
-        // list so the H5 "我的订单" tab can render without 404s during early
-        // development.
-        return ApiResponse.ok(List.of());
+    public ApiResponse<List<OrderResponse>> myOrders(@PathVariable Long id) {
+        List<Order> orders = orderRepository.findByBuyerIdOrderByCreatedAtDesc(id);
+        return ApiResponse.ok(orders.stream().map(OrderResponse::from).toList());
     }
 }
