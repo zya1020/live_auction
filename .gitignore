@@ -23,3 +23,6 @@ Thumbs.db
 
 # Logs
 *.log
+
+# k6 raw JSON output is huge; keep .txt summaries only
+k6/results/*.json

@@ -1,0 +1,163 @@
+time="2026-06-03T17:54:51+08:00" level=warning msg="\"cli\" level configuration overrode scenarios configuration entirely"
+
+         /\      Grafana   /‾‾/  
+    /\  /  \     |\  __   /  /   
+   /  \/    \    | |/ /  /   ‾‾\ 
+  /          \   |   (  |  (‾)  |
+ / __________ \  |_|\_\  \_____/ 
+
+
+     execution: local
+        script: k6/bid-load-test.js
+        output: -
+
+     scenarios: (100.00%) 1 scenario, 10 max VUs, 1m0s max duration (incl. graceful stop):
+              * default: 10 looping VUs for 30s (gracefulStop: 30s)
+
+
+Run       [ 100% ] setup()
+default   [   0% ]
+
+Run       [ 100% ] setup()
+default   [   0% ]
+
+running (0m03.0s), 10/10 VUs, 0 complete and 0 interrupted iterations
+default   [   1% ] 10 VUs  00.3s/30s
+
+running (0m04.9s), 10/10 VUs, 0 complete and 0 interrupted iterations
+default   [   7% ] 10 VUs  02.2s/30s
+
+running (0m05.1s), 10/10 VUs, 0 complete and 0 interrupted iterations
+default   [   8% ] 10 VUs  02.3s/30s
+
+running (0m06.1s), 10/10 VUs, 0 complete and 0 interrupted iterations
+default   [  11% ] 10 VUs  03.4s/30s
+
+running (0m07.1s), 10/10 VUs, 0 complete and 0 interrupted iterations
+default   [  15% ] 10 VUs  04.4s/30s
+
+running (0m08.1s), 10/10 VUs, 0 complete and 0 interrupted iterations
+default   [  18% ] 10 VUs  05.4s/30s
+
+running (0m09.0s), 10/10 VUs, 0 complete and 0 interrupted iterations
+default   [  21% ] 10 VUs  06.3s/30s
+
+running (0m10.3s), 10/10 VUs, 0 complete and 0 interrupted iterations
+default   [  25% ] 10 VUs  07.6s/30s
+
+running (0m11.0s), 10/10 VUs, 10 complete and 0 interrupted iterations
+default   [  28% ] 10 VUs  08.3s/30s
+
+running (0m12.0s), 10/10 VUs, 10 complete and 0 interrupted iterations
+default   [  31% ] 10 VUs  09.3s/30s
+
+running (0m13.0s), 10/10 VUs, 10 complete and 0 interrupted iterations
+default   [  34% ] 10 VUs  10.3s/30s
+
+running (0m14.0s), 10/10 VUs, 10 complete and 0 interrupted iterations
+default   [  38% ] 10 VUs  11.3s/30s
+
+running (0m15.0s), 10/10 VUs, 10 complete and 0 interrupted iterations
+default   [  41% ] 10 VUs  12.3s/30s
+
+running (0m16.0s), 10/10 VUs, 10 complete and 0 interrupted iterations
+default   [  44% ] 10 VUs  13.3s/30s
+
+running (0m17.0s), 10/10 VUs, 10 complete and 0 interrupted iterations
+default   [  48% ] 10 VUs  14.3s/30s
+
+running (0m18.0s), 10/10 VUs, 10 complete and 0 interrupted iterations
+default   [  51% ] 10 VUs  15.3s/30s
+
+running (0m20.6s), 10/10 VUs, 10 complete and 0 interrupted iterations
+default   [  59% ] 10 VUs  17.8s/30s
+
+running (0m22.0s), 10/10 VUs, 16 complete and 0 interrupted iterations
+default   [  64% ] 10 VUs  19.2s/30s
+
+running (0m22.0s), 10/10 VUs, 20 complete and 0 interrupted iterations
+default   [  64% ] 10 VUs  19.3s/30s
+
+running (0m23.9s), 10/10 VUs, 20 complete and 0 interrupted iterations
+default   [  70% ] 10 VUs  21.1s/30s
+
+running (0m25.5s), 10/10 VUs, 20 complete and 0 interrupted iterations
+default   [  76% ] 10 VUs  22.7s/30s
+
+running (0m26.0s), 10/10 VUs, 20 complete and 0 interrupted iterations
+default   [  78% ] 10 VUs  23.3s/30s
+
+running (0m27.0s), 10/10 VUs, 20 complete and 0 interrupted iterations
+default   [  81% ] 10 VUs  24.3s/30s
+
+running (0m28.0s), 10/10 VUs, 20 complete and 0 interrupted iterations
+default   [  84% ] 10 VUs  25.3s/30s
+
+running (0m29.0s), 10/10 VUs, 21 complete and 0 interrupted iterations
+default   [  88% ] 10 VUs  26.3s/30s
+
+running (0m30.0s), 10/10 VUs, 27 complete and 0 interrupted iterations
+default   [  91% ] 10 VUs  27.3s/30s
+
+running (0m31.0s), 10/10 VUs, 30 complete and 0 interrupted iterations
+default   [  94% ] 10 VUs  28.3s/30s
+
+running (0m32.0s), 10/10 VUs, 30 complete and 0 interrupted iterations
+default   [  98% ] 10 VUs  29.3s/30s
+
+running (0m33.0s), 10/10 VUs, 30 complete and 0 interrupted iterations
+default ↓ [ 100% ] 10 VUs  30s
+
+running (0m37.2s), 10/10 VUs, 30 complete and 0 interrupted iterations
+default ↓ [ 100% ] 10 VUs  30s
+
+running (0m38.0s), 06/10 VUs, 34 complete and 0 interrupted iterations
+default ↓ [ 100% ] 10 VUs  30s
+
+running (0m38.2s), 00/10 VUs, 40 complete and 0 interrupted iterations
+default ✓ [ 100% ] 10 VUs  30s
+
+
+  █ THRESHOLDS 
+
+    bid_latency_ms
+    ✓ 'p(95)<200' p(95)=0
+
+    bid_reject
+    ✓ 'count<100' count=0
+
+
+  █ TOTAL RESULTS 
+
+    CUSTOM
+    bid_latency_ms.................: avg=0        min=0       med=0      max=0       p(90)=0      p(95)=0      
+    bid_reject.....................: 0      0/s
+
+    HTTP
+    http_req_duration..............: avg=6.43ms   min=552.4µs med=5.88ms max=25ms    p(90)=8.91ms p(95)=11.15ms
+      { expected_response:true }...: avg=4.88ms   min=2.18ms  med=4.63ms max=14.69ms p(90)=5.97ms p(95)=6.89ms 
+    http_req_failed................: 50.00% 200 out of 400
+    http_reqs......................: 400    10.478647/s
+
+    EXECUTION
+    iteration_duration.............: avg=8.81s    min=8s      med=8.08s  max=11.24s  p(90)=10.26s p(95)=11.23s 
+    iterations.....................: 40     1.047865/s
+    vus............................: 9      min=0          max=10
+    vus_max........................: 10     min=10         max=10
+
+    NETWORK
+    data_received..................: 194 kB 5.1 kB/s
+    data_sent......................: 98 kB  2.6 kB/s
+
+    WEBSOCKET
+    ws_connecting..................: avg=146.89ms min=1.34ms  med=8.74ms max=1.08s   p(90)=1.07s  p(95)=1.08s  
+    ws_msgs_received...............: 40     1.047865/s
+    ws_msgs_sent...................: 160    4.191459/s
+    ws_session_duration............: avg=8.81s    min=8s      med=8.08s  max=11.24s  p(90)=10.26s p(95)=11.23s 
+    ws_sessions....................: 40     1.047865/s
+
+
+
+
+running (0m38.2s), 00/10 VUs, 40 complete and 0 interrupted iterations
+default ✓ [ 100% ] 10 VUs  30s
