@@ -3,6 +3,11 @@ import App from './App';
 import { LiveRoomPage } from './pages/h5/LiveRoomPage';
 import { PaymentPage } from './pages/h5/PaymentPage';
 import { MyOrdersPage } from './pages/h5/MyOrdersPage';
+import { AdminLayout } from './pages/admin/AdminLayout';
+import { DashboardPage } from './pages/admin/DashboardPage';
+import { AuctionCreatePage } from './pages/admin/AuctionCreatePage';
+import { AuctionManagePage } from './pages/admin/AuctionManagePage';
+import { OrderManagePage } from './pages/admin/OrderManagePage';
 
 // H5 home: 简化的入口（v1 阶段只是一个占位跳转；后续 Task 4.x 接入拍卖列表）
 const H5Home = () => (
@@ -12,13 +17,11 @@ const H5Home = () => (
     <p style={{ marginTop: 16 }}>
       <a href="/my-orders">查看我的订单</a>
     </p>
+    <p style={{ marginTop: 16 }}>
+      <a href="/admin">进入管理后台</a>
+    </p>
   </div>
 );
-
-// Admin pages (skeleton placeholders — real pages land in Tasks 4.7/4.8)
-const AdminDashboard = () => <div style={{ padding: 16 }}><h2>管理后台</h2><p>即将上线：仪表盘</p></div>;
-const AdminAuctions = () => <div style={{ padding: 16 }}><h2>拍卖管理</h2><p>即将上线：拍卖列表</p></div>;
-const AdminAuctionNew = () => <div style={{ padding: 16 }}><h2>新建拍卖</h2><p>即将上线：创建表单</p></div>;
 
 export const router = createBrowserRouter([
   {
@@ -31,10 +34,17 @@ export const router = createBrowserRouter([
       { path: 'pay/:orderId', element: <PaymentPage /> },
       { path: 'my-orders', element: <MyOrdersPage /> },
 
-      // Admin routes
-      { path: 'admin', element: <AdminDashboard /> },
-      { path: 'admin/auctions', element: <AdminAuctions /> },
-      { path: 'admin/auctions/new', element: <AdminAuctionNew /> },
+      // Admin routes (Task 4.7/4.8) — nested under AdminLayout
+      {
+        path: 'admin',
+        element: <AdminLayout />,
+        children: [
+          { index: true, element: <DashboardPage /> },
+          { path: 'auctions', element: <AuctionManagePage /> },
+          { path: 'auctions/new', element: <AuctionCreatePage /> },
+          { path: 'orders', element: <OrderManagePage /> },
+        ],
+      },
 
       // Fallback
       { path: '*', element: <Navigate to="/" replace /> }
