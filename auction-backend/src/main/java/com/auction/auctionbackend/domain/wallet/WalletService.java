@@ -3,7 +3,9 @@ package com.auction.auctionbackend.domain.wallet;
 import com.auction.auctionbackend.domain.bid.BidRecord;
 import com.auction.auctionbackend.error.BusinessException;
 import com.auction.auctionbackend.error.ErrorCode;
+import io.micrometer.core.instrument.Counter;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -46,6 +48,10 @@ public class WalletService {
     @Autowired
     private WalletTransactionRepository txRepository;
 
+    @Autowired
+    @Qualifier("walletFreezeFail")
+    private Counter walletFreezeFailCounter;
+
     private static final int MAX_CAS_RETRIES = 3;
 
     @Transactional
@@ -69,6 +75,7 @@ public class WalletService {
             }
             // CAS miss: another transaction committed first, retry with refreshed read
         }
+        walletFreezeFailCounter.increment();
         throw new BusinessException(ErrorCode.LOCK_TIMEOUT);
     }
 

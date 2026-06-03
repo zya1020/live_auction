@@ -8,11 +8,14 @@ import com.auction.auctionbackend.domain.wallet.WalletService;
 import com.auction.auctionbackend.error.BusinessException;
 import com.auction.auctionbackend.error.ErrorCode;
 import com.auction.auctionbackend.util.DebounceKeyUtil;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -110,118 +113,142 @@ public class BidService {
     @Autowired
     private StringRedisTemplate redis;
 
+    @Autowired
+    @Qualifier("bidAccepted")
+    private Counter bidAcceptedCounter;
+
+    @Autowired
+    private MeterRegistry meterRegistry;
+
+    @Autowired
+    @Qualifier("auctionExtend")
+    private Counter auctionExtendCounter;
+
     /**
      * Process a single bid. Throws {@link BusinessException} for any
      * recoverable client error (debounce, low bid, ended auction, ...).
      */
     @Transactional
     public BidResult bid(Long auctionId, Long userId, BigDecimal price) {
-        // 1. Debounce: 2s SETNX. The DB UNIQUE index is the millisecond-precise
-        //    safety net for clock-skew / Redis-outage races.
-        String debounceKey = DEBOUNCE_PREFIX + userId + ":" + auctionId + DEBOUNCE_SUFFIX;
-        Boolean acquired = redis.opsForValue().setIfAbsent(debounceKey, "1", Duration.ofSeconds(2));
-        if (Boolean.FALSE.equals(acquired)) {
-            throw new BusinessException(ErrorCode.BID_DEBOUNCED);
-        }
-
-        // 2. Status check. Authoritative status lives in MySQL; Redis is the
-        //    hot path. Fall back to the DB on a cache miss.
-        String status = redis.opsForValue().get(AUCTION_STATUS_KEY + auctionId + STATUS_SUFFIX);
-        if (status == null) {
-            Auction a = auctionRepository.findById(auctionId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.AUCTION_NOT_FOUND));
-            status = a.getStatus().name();
-            redis.opsForValue().set(AUCTION_STATUS_KEY + auctionId + STATUS_SUFFIX, status);
-        }
-        if (!"ACTIVE".equals(status)) {
-            throw new BusinessException(ErrorCode.AUCTION_NOT_ACTIVE);
-        }
-
-        // 3. Distributed lock — serialise per-auction mutations across nodes.
-        RLock lock = redisson.getLock(LOCK_PREFIX + auctionId + LOCK_SUFFIX);
-        boolean locked = false;
         try {
-            locked = lock.tryLock(LOCK_WAIT_MS, LOCK_LEASE_MS, TimeUnit.MILLISECONDS);
-            if (!locked) {
-                throw new BusinessException(ErrorCode.LOCK_TIMEOUT);
+            // 1. Debounce: 2s SETNX. The DB UNIQUE index is the millisecond-precise
+            //    safety net for clock-skew / Redis-outage races.
+            String debounceKey = DEBOUNCE_PREFIX + userId + ":" + auctionId + DEBOUNCE_SUFFIX;
+            Boolean acquired = redis.opsForValue().setIfAbsent(debounceKey, "1", Duration.ofSeconds(2));
+            if (Boolean.FALSE.equals(acquired)) {
+                throw new BusinessException(ErrorCode.BID_DEBOUNCED);
             }
 
-            // 4. Price check.
-            AuctionRule rule = ruleRepository.findByAuctionId(auctionId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.AUCTION_NOT_FOUND,
-                    "auction_rule missing for auction " + auctionId));
-            BigDecimal currentPrice = getCurrentPrice(auctionId, rule);
-            if (price.compareTo(currentPrice) <= 0) {
-                throw new BusinessException(ErrorCode.BID_TOO_LOW,
-                    "minBidPrice=" + currentPrice.add(rule.getIncrement()));
+            // 2. Status check. Authoritative status lives in MySQL; Redis is the
+            //    hot path. Fall back to the DB on a cache miss.
+            String status = redis.opsForValue().get(AUCTION_STATUS_KEY + auctionId + STATUS_SUFFIX);
+            if (status == null) {
+                Auction a = auctionRepository.findById(auctionId)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.AUCTION_NOT_FOUND));
+                status = a.getStatus().name();
+                redis.opsForValue().set(AUCTION_STATUS_KEY + auctionId + STATUS_SUFFIX, status);
             }
-            if (rule.getMaxPrice() != null && price.compareTo(rule.getMaxPrice()) >= 0) {
-                // HIT_MAX branch — full OrderService integration lands later; for now we
-                // transition the auction into ENDED and return a result so callers can
-                // observe the price bound was hit.
-                return handleHitMax(auctionId, userId, price, rule);
+            if (!"ACTIVE".equals(status)) {
+                throw new BusinessException(ErrorCode.AUCTION_NOT_ACTIVE);
             }
 
-            // 5. Wallet freeze. The CAS retry loop lives inside WalletService.
-            walletService.freeze(userId, price, null);
+            // 3. Distributed lock — serialise per-auction mutations across nodes.
+            RLock lock = redisson.getLock(LOCK_PREFIX + auctionId + LOCK_SUFFIX);
+            boolean locked = false;
+            try {
+                locked = lock.tryLock(LOCK_WAIT_MS, LOCK_LEASE_MS, TimeUnit.MILLISECONDS);
+                if (!locked) {
+                    throw new BusinessException(ErrorCode.LOCK_TIMEOUT);
+                }
 
-            // 6. Persist BidRecord. The table has a composite PK (id, created_at)
-            //    where `id` is AUTO_INCREMENT and `created_at` is a DB default
-            //    CURRENT_TIMESTAMP(3). Hibernate 6 refuses IDENTITY on a composite
-            //    id ("Identity generation isn't supported for composite ids"),
-            //    so we INSERT via JdbcTemplate and return the generated id +
-            //    server timestamp.
-            long nowMs = System.currentTimeMillis();
-            BidRecord bid = insertBidRecord(auctionId, userId, price,
-                DebounceKeyUtil.compute(auctionId, userId, nowMs));
+                // 4. Price check.
+                AuctionRule rule = ruleRepository.findByAuctionId(auctionId)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.AUCTION_NOT_FOUND,
+                        "auction_rule missing for auction " + auctionId));
+                BigDecimal currentPrice = getCurrentPrice(auctionId, rule);
+                if (price.compareTo(currentPrice) <= 0) {
+                    throw new BusinessException(ErrorCode.BID_TOO_LOW,
+                        "minBidPrice=" + currentPrice.add(rule.getIncrement()));
+                }
+                if (rule.getMaxPrice() != null && price.compareTo(rule.getMaxPrice()) >= 0) {
+                    // HIT_MAX branch — full OrderService integration lands later; for now we
+                    // transition the auction into ENDED and return a result so callers can
+                    // observe the price bound was hit.
+                    return handleHitMax(auctionId, userId, price, rule);
+                }
 
-            // 7. Redis state update.
-            String previousLeaderId = getPreviousLeaderId(auctionId);
-            redis.opsForValue().set(
-                AUCTION_STATUS_KEY + auctionId + CURRENT_PRICE_SUFFIX, price.toString());
-            redis.opsForZSet().add(
-                AUCTION_STATUS_KEY + auctionId + RANKING_SUFFIX,
-                userId.toString(), price.doubleValue());
-            redis.opsForZSet().add(
-                AUCTION_STATUS_KEY + auctionId + ONLINE_USERS_SUFFIX,
-                userId.toString(), System.currentTimeMillis());
+                // 5. Wallet freeze. The CAS retry loop lives inside WalletService.
+                walletService.freeze(userId, price, null);
 
-            // 8. Decision 3: synchronous end-time extension.
-            long now = System.currentTimeMillis();
-            String endTimeStr = redis.opsForValue().get(AUCTION_STATUS_KEY + auctionId + END_TIME_SUFFIX);
-            long endTime = endTimeStr == null ? Long.MAX_VALUE : Long.parseLong(endTimeStr);
-            long newEndTime = endTime;
-            if (Boolean.TRUE.equals(rule.getAutoExtend())
-                && now + EXTEND_WINDOW_MS >= endTime
-                && endTime > now) {
-                newEndTime = endTime + rule.getExtendSeconds() * 1_000L;
+                // 6. Persist BidRecord. The table has a composite PK (id, created_at)
+                //    where `id` is AUTO_INCREMENT and `created_at` is a DB default
+                //    CURRENT_TIMESTAMP(3). Hibernate 6 refuses IDENTITY on a composite
+                //    id ("Identity generation isn't supported for composite ids"),
+                //    so we INSERT via JdbcTemplate and return the generated id +
+                //    server timestamp.
+                long nowMs = System.currentTimeMillis();
+                BidRecord bid = insertBidRecord(auctionId, userId, price,
+                    DebounceKeyUtil.compute(auctionId, userId, nowMs));
+
+                // 7. Redis state update.
+                String previousLeaderId = getPreviousLeaderId(auctionId);
                 redis.opsForValue().set(
-                    AUCTION_STATUS_KEY + auctionId + END_TIME_SUFFIX, String.valueOf(newEndTime));
+                    AUCTION_STATUS_KEY + auctionId + CURRENT_PRICE_SUFFIX, price.toString());
+                redis.opsForZSet().add(
+                    AUCTION_STATUS_KEY + auctionId + RANKING_SUFFIX,
+                    userId.toString(), price.doubleValue());
+                redis.opsForZSet().add(
+                    AUCTION_STATUS_KEY + auctionId + ONLINE_USERS_SUFFIX,
+                    userId.toString(), System.currentTimeMillis());
+
+                // 8. Decision 3: synchronous end-time extension.
+                long now = System.currentTimeMillis();
+                String endTimeStr = redis.opsForValue().get(AUCTION_STATUS_KEY + auctionId + END_TIME_SUFFIX);
+                long endTime = endTimeStr == null ? Long.MAX_VALUE : Long.parseLong(endTimeStr);
+                long newEndTime = endTime;
+                if (Boolean.TRUE.equals(rule.getAutoExtend())
+                    && now + EXTEND_WINDOW_MS >= endTime
+                    && endTime > now) {
+                    newEndTime = endTime + rule.getExtendSeconds() * 1_000L;
+                    redis.opsForValue().set(
+                        AUCTION_STATUS_KEY + auctionId + END_TIME_SUFFIX, String.valueOf(newEndTime));
+                    auctionExtendCounter.increment();
+                }
+
+                // 9. Build broadcast envelope. The WS topic is filled in by
+                //    WsBroadcastListener (Task 2.4) from the channel name.
+                BidBroadcast broadcast = new BidBroadcast();
+                broadcast.setType("BID");
+                broadcast.setAuctionId(auctionId);
+                broadcast.setBidId(bid.getId());
+                broadcast.setUserId(userId);
+                broadcast.setPrice(price);
+                broadcast.setPreviousLeaderId(previousLeaderId == null ? null : Long.valueOf(previousLeaderId));
+                broadcast.setCurrentPrice(price);
+                broadcast.setNewEndTimeMs(newEndTime);
+
+                // 10. Pub/Sub with retry.
+                broadcastWithRetry(CHANNEL_PREFIX + auctionId + CHANNEL_SUFFIX, broadcast);
+
+                bidAcceptedCounter.increment();
+                return BidResult.success(bid, broadcast);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new BusinessException(ErrorCode.LOCK_TIMEOUT);
+            } finally {
+                if (locked && lock.isHeldByCurrentThread()) {
+                    lock.unlock();
+                }
             }
-
-            // 9. Build broadcast envelope. The WS topic is filled in by
-            //    WsBroadcastListener (Task 2.4) from the channel name.
-            BidBroadcast broadcast = new BidBroadcast();
-            broadcast.setType("BID");
-            broadcast.setAuctionId(auctionId);
-            broadcast.setBidId(bid.getId());
-            broadcast.setUserId(userId);
-            broadcast.setPrice(price);
-            broadcast.setPreviousLeaderId(previousLeaderId == null ? null : Long.valueOf(previousLeaderId));
-            broadcast.setCurrentPrice(price);
-            broadcast.setNewEndTimeMs(newEndTime);
-
-            // 10. Pub/Sub with retry.
-            broadcastWithRetry(CHANNEL_PREFIX + auctionId + CHANNEL_SUFFIX, broadcast);
-
-            return BidResult.success(bid, broadcast);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new BusinessException(ErrorCode.LOCK_TIMEOUT);
-        } finally {
-            if (locked && lock.isHeldByCurrentThread()) {
-                lock.unlock();
-            }
+        } catch (BusinessException e) {
+            // Count every business-side reject path (debounce, low price, ended
+            // auction, lock timeout, ...). The `reason` tag matches the stable
+            // ErrorCode name so dashboards can chart the same business semantics
+            // the REST layer surfaces to clients. We look up the tagged counter
+            // through the MeterRegistry so the cardinality is bounded by the
+            // ErrorCode enum and the registry dedupes repeats.
+            meterRegistry.counter("auction.bid.rejected", "reason", e.getErrorCode().name()).increment();
+            throw e;
         }
     }
 
@@ -316,6 +343,9 @@ public class BidService {
         broadcast.setPrice(price);
         broadcast.setCurrentPrice(price);
         broadcastWithRetry(CHANNEL_PREFIX + auctionId + CHANNEL_SUFFIX, broadcast);
+        // HIT_MAX is a successful terminal bid — count it as accepted so the
+        // dashboard total reconciles with broadcast volume.
+        bidAcceptedCounter.increment();
         return BidResult.hitMax(price);
     }
 
